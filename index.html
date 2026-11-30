@@ -224,6 +224,24 @@
         .record-actions { display:flex; gap:5px; }
         .danger-text { color:#dc2626; font-size:12px; font-weight:700; display:none; margin-top:4px; }
 
+        /* Q2：公司雲端 */
+        #quoteBar { position:fixed; left:50%; transform:translateX(-50%); bottom:14px; z-index:9000; width:min(740px, calc(100vw - 20px)); box-sizing:border-box; max-height:50vh; overflow:auto; background:#fffbeb; border:1px solid #d97706; border-radius:10px; padding:10px 14px; font-size:14px; line-height:1.6; color:#4a2c05; box-shadow:0 10px 30px rgba(0,0,0,.28); }
+        #quoteBar.risk { background:#fef2f2; border-color:#b91c1c; color:#5f1212; }
+        #quoteBar[hidden] { display:none; }
+        @media screen and (min-width: 901px) { #quoteBar { left:calc(50vw + 200px); width:min(740px, calc(100vw - 430px)); } }
+        #quoteBar section + section { border-top:1px solid rgba(0,0,0,.14); margin-top:8px; padding-top:8px; }
+        #quoteBar p { margin:0; } #quoteBar ul { margin:4px 0; padding-left:20px; }
+        #quoteBar .acts { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+        #quoteBar button { border:1px solid #92400e; background:#fff; color:#4a2c05; border-radius:7px; padding:5px 11px; font-weight:700; cursor:pointer; font-size:13.5px; }
+        #quoteBar button.main { background:#92400e; color:#fff; } #quoteBar button:disabled { opacity:.55; cursor:wait; }
+        #hg-case-login { position:fixed; inset:0; z-index:9500; background:rgba(15,23,42,.72); display:flex; align-items:center; justify-content:center; padding:16px; }
+        #hg-case-login form { background:#fff; color:#1e293b; border-radius:12px; padding:24px; width:100%; max-width:360px; display:flex; flex-direction:column; gap:12px; }
+        #hg-case-login h2 { margin:0; font-size:19px; } #hg-case-login p { margin:0; font-size:13px; color:#475569; line-height:1.6; }
+        #hg-case-login input { font-size:16px; padding:10px 12px; border:1px solid #cbd5e1; border-radius:8px; }
+        #hg-case-login button { font-size:16px; padding:10px; border:0; border-radius:8px; background:#0f766e; color:#fff; font-weight:700; cursor:pointer; }
+        #hg-case-login button.cancel { background:#e2e8f0; color:#334155; }
+        #hg-case-login .err { color:#b91c1c; font-size:13px; min-height:1em; }
+
         /* --- 手機/平板 RWD 調整 --- */
         @media screen and (max-width: 900px) {
             body { flex-direction: column; overflow: auto; height: auto; }
@@ -356,13 +374,14 @@
             <div class="audit-row"><span>最後修改</span><strong id="metaUpdatedBy">--</strong></div>
         </div>
         <div class="internal-only" style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px;">
-            <button class="btn-small btn-blue" onclick="saveQuoteRecord()">💾 儲存報價紀錄</button>
-            <button class="btn-small btn-ghost" onclick="downloadQuoteJson()">⬇ 匯出 JSON</button>
+            <button class="btn-small btn-blue" onclick="saveQuoteRecord()">💾 儲存到公司雲端</button>
+            <button class="btn-small btn-ghost" onclick="downloadQuoteJson()">⬇ 下載 JSON</button>
             <button class="btn-small btn-gray" onclick="loadBlankQuote()">＋ 新報價</button>
-            <button class="btn-small btn-yellow" onclick="renderSavedRecords()">↻ 重新整理</button>
+            <button class="btn-small btn-yellow" onclick="renderSavedRecords(true)">↻ 重新整理</button>
         </div>
+        <input class="internal-only" id="quoteSearch" type="search" autocomplete="off" placeholder="搜尋專案、客戶、編號、承辦" oninput="drawRecords()" style="width:100%;box-sizing:border-box;margin-top:8px;padding:8px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px">
         <div class="record-list internal-only" id="savedRecordsList">
-            <div style="padding:10px; color:#888; font-size:12px;">尚無本機報價紀錄</div>
+            <div style="padding:10px; color:#888; font-size:12px;">尚無報價紀錄</div>
         </div>
 
     </div>
@@ -604,7 +623,7 @@
             if (role) role.innerText = op.role || op.roleCode || '單機模式';
             if (hint) {
                 hint.innerText = op.source === 'standalone'
-                    ? '目前為單機模式；從總控制管理進入時，會自動帶入登入者並寫入建立/修改紀錄。'
+                    ? '報價只存在公司雲端，不留在這台電腦。登入後才能存檔；從總控制管理進入會自動帶入登入者。'
                     : '已綁定總控制管理登入身份；本報價的建立人與修改人會自動留痕。';
             }
         }
@@ -616,8 +635,10 @@
             const current = String(contact.value || '').trim();
             // 保守處理：只有空白或仍為預設楊翊晟時才自動帶入，避免覆蓋手動輸入
             if (!current || current === '楊翊晟地政士') {
+                const clean = !quoteDirty();
                 contact.value = op.name === '楊翊晟' ? '楊翊晟地政士' : op.name;
                 updatePreview();
+                if (clean) quoteSaved = quoteSignature();
             }
         }
 
@@ -749,103 +770,168 @@
             return true;
         }
 
-        function getRecords() {
-            try { return JSON.parse(localStorage.getItem(QUOTE_RECORDS_KEY) || '[]'); } catch(e) { return []; }
+        /* Q2_GUARD_BEGIN 報價只存公司雲端（Claude 2026-11-30，楊總「兩個都改」）。純計算。 */
+        const HGQuoteGuard = (function () {
+            const canon = v => Array.isArray(v) ? '[' + v.map(canon).join(',') + ']'
+                : v && typeof v === 'object' ? '{' + Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}'
+                : JSON.stringify(v === undefined ? null : v);
+            const trail = r => r && r.meta && Array.isArray(r.meta.auditTrail) ? r.meta.auditTrail : [];
+            const mark = e => [e.time, e.action].join('|');
+            const core = r => { const c = JSON.parse(JSON.stringify(r)); delete c.meta; return canon(c); };
+            // 全域稽核併回所屬報價（去重，新的在前）
+            function withAudit(record, audit) {
+                const r = JSON.parse(JSON.stringify(record)), seen = new Set(trail(r).map(mark));
+                const more = (audit || []).filter(a => a && a.quoteId === r.meta.quoteId && !seen.has(mark(a)));
+                if (more.length) r.meta.auditTrail = [...trail(r), ...more].sort((a, b) => a.time < b.time ? 1 : -1);
+                return r;
+            }
+            // cloud：雲端那一筆的 data
+            function plan(local, cloud) {
+                if (!cloud) return 'upload';
+                const seen = new Set(trail(cloud).map(mark)), mine = trail(local);
+                if (core(local) === core(cloud) && mine.every(e => seen.has(mark(e)))) return 'clear';
+                if (mine.length && seen.has(mark(mine[0])) && !(local.archived && !cloud.archived)) return 'clear';
+                return cloud.archived ? 'archived' : 'choose';
+            }
+            return { canon, trail, withAudit, plan, core };
+        })();
+        /* Q2_GUARD_END */
+
+        /* === 公司雲端（與收據、背表、作業台同一組帳號） === */
+        const HG_SB = 'https://stsbxxredsudldyxwqpw.supabase.co', HG_KEY = 'sb_publishable_Ii9luYqjDErotcRxiBVEtw_StDtZc5w', HG_FB = 'https://www.gstatic.com/firebasejs/9.22.0/';
+        const HG_CFG = { apiKey: "AIzaSyCcSH0HQutt6rYcFWjCKOpTSWkBDeinyvw", authDomain: "homego-system.firebaseapp.com", databaseURL: "https://homego-system-default-rtdb.firebaseio.com", projectId: "homego-system", storageBucket: "homego-system.firebasestorage.app", messagingSenderId: "679007509034", appId: "1:679007509034:web:df50010c5ab8cd7f964153" };
+        const hgEl = id => document.getElementById(id);
+        let hgAuth = null, hgDb = null, hgReady = null, hgGate = null, hgSigned = false, hgEmployee = '';
+        function hgScript(src) { return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = () => ok(); s.onerror = () => no(new Error('無法載入登入元件，請確認網路。')); document.head.appendChild(s); }); }
+        function hgInit() {
+            if (!hgReady) hgReady = (async () => {
+                if (!(window.firebase && firebase.initializeApp)) await hgScript(HG_FB + 'firebase-app-compat.js');
+                if (!firebase.auth) await hgScript(HG_FB + 'firebase-auth-compat.js');
+                if (!firebase.database) await hgScript(HG_FB + 'firebase-database-compat.js');
+                const app = firebase.apps.find(a => a.name === 'hg-shared') || firebase.initializeApp(HG_CFG, 'hg-shared');
+                hgAuth = app.auth(); hgDb = app.database();
+            })().catch(e => { hgReady = null; throw e; });
+            return hgReady;
+        }
+        const hgFirstUser = () => new Promise(ok => { const stop = hgAuth.onAuthStateChanged(u => { stop(); ok(u); }); });
+        async function hgAccess(user) {
+            const snap = await hgDb.ref('access/' + user.uid).get(), a = snap.exists() ? snap.val() : null;
+            if (!a || a.active !== true) throw new Error('此帳號目前沒有使用權限，請聯絡楊翊晟。');
+            hgEmployee = String(a.employee || '').trim();
+            if (hgEmployee && (!(erpSession && erpSession.name) || erpSession.source === 'sessionStorage')) applyPortalSession({ name: hgEmployee, source: 'firebase' });
+        }
+        function hgErrText(e) {
+            const c = String(e && e.code || '');
+            if (c.includes('invalid') || c.includes('wrong-password') || c.includes('user-not-found')) return '帳號或密碼錯誤。';
+            if (c.includes('too-many')) return '嘗試次數過多，請稍後再試。';
+            if (c.includes('disabled')) return '此帳號已停用，請聯絡楊翊晟。';
+            if (c.includes('network')) return '目前無法連線，請確認網路後再試。';
+            return (e && e.message) || '登入失敗，請稍後再試。';
+        }
+        function hgShowLogin(notice) {
+            return new Promise((ok, no) => {
+                const wrap = document.createElement('div'); wrap.id = 'hg-case-login'; wrap.className = 'internal-only';
+                wrap.innerHTML = '<form autocomplete="on"><h2>報價系統登入</h2><p></p><input id="hgCaseUser" placeholder="帳號（與總管理相同）" autocomplete="username" required><input id="hgCasePass" type="password" placeholder="密碼" autocomplete="current-password" required><div class="err"></div><button type="submit">登入</button><button type="button" class="cancel">先不要（只能填寫，不能存檔）</button></form>';
+                wrap.querySelector('p').textContent = notice || '請用總管理的帳號與密碼登入。登入後才能存檔與開啟報價紀錄。';
+                const err = wrap.querySelector('.err'), btn = wrap.querySelector('button[type=submit]');
+                wrap.querySelector('.cancel').onclick = () => { wrap.remove(); no(new Error('還沒登入，不能存檔。')); };
+                wrap.querySelector('form').addEventListener('submit', async ev => {
+                    ev.preventDefault(); err.textContent = ''; btn.disabled = true;
+                    try {
+                        const key = v => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ').replace(/[.#$\[\]\/]/g, '_');
+                        const name = hgEl('hgCaseUser').value.trim(), pass = hgEl('hgCasePass').value;
+                        let email = null;
+                        for (const k of [key(name), key(name.replace(/\s+/g, ''))]) { if (email) break; const s = await hgDb.ref('loginIndex/' + k).get(); if (s.exists() && typeof s.val() === 'string') email = s.val(); }
+                        if (!email) throw new Error('帳號或密碼錯誤。');
+                        await hgAuth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
+                        const cred = await hgAuth.signInWithEmailAndPassword(email, pass);
+                        try { await hgAccess(cred.user); } catch (e2) { await hgAuth.signOut().catch(() => {}); throw e2; }
+                        wrap.remove(); ok(cred.user);
+                    } catch (e) { err.textContent = hgErrText(e); btn.disabled = false; }
+                });
+                document.body.appendChild(wrap);
+                setTimeout(() => { const u = hgEl('hgCaseUser'); if (u) u.focus(); }, 0);
+            });
+        }
+        async function hgEnsure() {
+            await hgInit();
+            const u = await hgFirstUser();
+            if (u) { try { await hgAccess(u); return u; } catch (e) { await hgAuth.signOut().catch(() => {}); return hgShowLogin(e.message); } }
+            return hgShowLogin();
+        }
+        async function hgToken() {
+            if (!hgGate) hgGate = hgEnsure().catch(e => { hgGate = null; throw e; });
+            await hgGate;
+            if (!hgAuth.currentUser) { hgGate = hgEnsure().catch(e => { hgGate = null; throw e; }); await hgGate; }
+            if (!hgSigned) { hgSigned = true; setTimeout(hgAfterLogin, 0); }
+            return hgAuth.currentUser.getIdToken();
+        }
+        async function hgApi(path, opt = {}) {
+            const headers = { apikey: HG_KEY, Authorization: 'Bearer ' + await hgToken(), Accept: 'application/json', ...(opt.body ? { 'Content-Type': 'application/json' } : {}), ...(opt.headers || {}) };
+            const res = await fetch(HG_SB + '/rest/v1/' + path, { ...opt, headers, cache: 'no-store' });
+            const text = await res.text(); let data = null; try { data = text ? JSON.parse(text) : null; } catch (e) {}
+            if (!res.ok) { const err = new Error((data && (data.message || data.hint)) || text || ('HTTP ' + res.status)); err.status = res.status; err.code = data && data.code; if (err.code === 'PT409') err.status = 409; throw err; }
+            return data;
+        }
+        function hgWhy(e) {
+            if (e.code === 'PGRST205') return '公司雲端還沒有報價資料表，請聯絡楊翊晟。';
+            if (e.status === 409) return '這張報價剛被其他同仁修改，沒有覆蓋雲端，你的內容還在畫面上。';
+            if (e.code === '42501' && !/row-level|permission denied/i.test(e.message)) return e.message;
+            if (e.status === 401 || e.status === 403) return '目前的登入沒有權限，請重新登入。';
+            if (e instanceof TypeError || /network/i.test(e.code || '')) return '連不上公司雲端，請確認網路。';
+            return e.message;
         }
 
-        function setRecords(records) {
+        /* === 報價紀錄：這個分頁的記憶體＋公司雲端，不寫進電腦 === */
+        let quotePendingId = '', quoteList = null, quoteBase = 0, quoteAttempts = new Set(), quoteFail = null, quoteLeft = null, quoteMsg = '', quoteBusy = false, quoteSaved = '';
+        const quoteSignature = () => { const d = collectQuoteData(); delete d.meta; return JSON.stringify(d); };
+        const quoteDirty = () => quoteSignature() !== quoteSaved;
+        const confirmQuoteReplace = () => !quoteDirty() || confirm('目前這張報價還有修改沒存到公司雲端。確定不存，直接換掉嗎？');
+        async function quotePut(record, base) {
+            const by = String(getCurrentOperator().name || '').slice(0, 60), id = record.meta.quoteId;
+            let out;
+            try { out = await hgApi('office_records?on_conflict=kind,id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' }, body: JSON.stringify([{ kind: 'quotation', id, test: false, data: record, base_version: base, created_by: by, updated_by: by }]) }); }
+            catch (e) {
+                // 回應遺失或瀏覽器自動重送：雲端若正是這次送出的內容，就算存成
+                const mine = !e.status || e.status === 409 || e.status >= 500 ? await quoteGet(id).catch(() => null) : null;
+                if (!mine || HGQuoteGuard.canon(mine.data) !== HGQuoteGuard.canon(record)) throw e;
+                out = [mine];
+            }
+            if (!Array.isArray(out) || out.length !== 1 || HGQuoteGuard.canon(out[0].data) !== HGQuoteGuard.canon(record)) throw new Error('雲端存檔後核對不符，請重新開啟這張報價確認。');
+            return out[0];
+        }
+        async function quoteGet(id) { const rows = await hgApi('office_records?kind=eq.quotation&id=eq.' + encodeURIComponent(id) + '&select=id,version,data,updated_by,updated_at'); return rows[0] || null; }
+
+        async function saveQuoteRecord() {
+            if (quoteBusy || !validateBeforeSave()) return;
+            quoteBusy = true; quoteFail = null; drawQuoteBar();
             try {
-                localStorage.setItem(QUOTE_RECORDS_KEY, JSON.stringify(records));
-                return true;
-            } catch(e) {
-                downloadQuotationBackup(records, getGlobalAudit(), 'records-save-failed');
-                alert('瀏覽器儲存空間不足，報價紀錄未覆寫。系統已產生完整備份檔，請先保存後再整理瀏覽器空間。');
-                return false;
-            }
-        }
-
-        function getGlobalAudit() {
-            try { return JSON.parse(localStorage.getItem(QUOTE_AUDIT_KEY) || '[]'); }
-            catch(e) { return []; }
-        }
-
-        function downloadQuotationBackup(records, audit, reason) {
-            const payload = {
-                format: 'HG_QUOTATION_LOCAL_BACKUP_V1',
-                exportedAt: new Date().toISOString(),
-                reason,
-                records,
-                audit
-            };
-            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
-            const a = document.createElement('a');
-            a.href = URL.createObjectURL(blob);
-            a.download = `宏國地政_報價完整備份_${new Date().toISOString().slice(0,10)}.json`;
-            a.click();
-            setTimeout(() => URL.revokeObjectURL(a.href), 500);
-        }
-
-        function appendGlobalAudit(entry) {
-            try {
-                const logs = getGlobalAudit();
-                logs.unshift(entry);
-                localStorage.setItem(QUOTE_AUDIT_KEY, JSON.stringify(logs));
-                return true;
-            } catch(e) {
-                downloadQuotationBackup(getRecords(), [entry, ...getGlobalAudit()], 'audit-save-failed');
-                alert('報價已保存，但全域稽核紀錄因瀏覽器空間不足未能寫入；系統已產生包含本次稽核的完整備份檔。');
-                return false;
-            }
-        }
-
-        function saveQuoteRecord() {
-            if (!validateBeforeSave()) return;
-            const previousMeta = JSON.parse(JSON.stringify(quoteMeta));
-            const op = getCurrentOperator();
-            const now = new Date().toISOString();
-            const isNew = !quoteMeta.quoteId;
-            if (isNew) {
-                quoteMeta.quoteId = generateQuoteId();
-                quoteMeta.createdBy = op.name;
-                quoteMeta.createdRole = op.role || op.roleCode;
-                quoteMeta.createdAt = now;
-                quoteMeta.version = 1;
-            } else {
-                quoteMeta.version = (Number(quoteMeta.version) || 1) + 1;
-            }
-            quoteMeta.updatedBy = op.name;
-            quoteMeta.updatedRole = op.role || op.roleCode;
-            quoteMeta.updatedAt = now;
-            const data = collectQuoteData();
-            const auditEntry = {
-                time: now,
-                timeText: nowText(),
-                operator: op.name,
-                role: op.role || op.roleCode,
-                action: isNew ? '建立報價' : '修改報價',
-                quoteId: quoteMeta.quoteId,
-                subject: data.subject,
-                total: data.total,
-                discount: data.discount,
-                discountReason: data.discountReason
-            };
-            quoteMeta.auditTrail = quoteMeta.auditTrail || [];
-            quoteMeta.auditTrail.unshift(auditEntry);
-            data.meta = quoteMeta;
-
-            const records = getRecords();
-            const idx = records.findIndex(r => r.meta && r.meta.quoteId === quoteMeta.quoteId);
-            if (idx >= 0) records[idx] = data;
-            else records.unshift(data);
-            if (!setRecords(records)) {
-                quoteMeta = previousMeta;
+                try { await hgToken(); } catch (e) { quoteFail = { message: e.message }; return; }
+                const sig = quoteSignature(), op = getCurrentOperator(), now = new Date().toISOString(), isNew = !quoteMeta.quoteId;
+                const meta = JSON.parse(JSON.stringify(quoteMeta));
+                if (isNew) quotePendingId = quotePendingId || generateQuoteId();
+                if (isNew) Object.assign(meta, { quoteId: quotePendingId, createdBy: op.name, createdRole: op.role || op.roleCode, createdAt: now, version: 1 });
+                else meta.version = (Number(meta.version) || 1) + 1;
+                Object.assign(meta, { updatedBy: op.name, updatedRole: op.role || op.roleCode, updatedAt: now });
+                const data = collectQuoteData();
+                meta.auditTrail = [{ time: now, timeText: nowText(), operator: op.name, role: op.role || op.roleCode, action: isNew ? '建立報價' : '修改報價', quoteId: meta.quoteId, subject: data.subject, total: data.total, discount: data.discount, discountReason: data.discountReason }, ...(meta.auditTrail || [])];
+                data.meta = meta;
+                let row;
+                quoteAttempts.add(now);
+                try { row = await quotePut(data, quoteBase); }
+                catch (e) {
+                    if (e.status !== 409) throw e;
+                    const there = await quoteGet(meta.quoteId);
+                    if (isNew && (!there || !quoteAttempts.has(there.data.meta && there.data.meta.updatedAt))) { quotePendingId = meta.quoteId = generateQuoteId(); meta.auditTrail[0].quoteId = meta.quoteId; row = await quotePut(data, 0); }
+                    else if (there && quoteAttempts.has(there.data.meta && there.data.meta.updatedAt)) row = await quotePut(data, there.version);   // 上一次其實已存成，只是沒收到回應
+                    else throw e;
+                }
+                quoteMeta = meta; quoteBase = row.version; quoteSaved = sig; quotePendingId = '';
                 updateMetaDisplay();
-                return;
-            }
-            appendGlobalAudit(auditEntry);
-            updateMetaDisplay();
-            renderSavedRecords();
-            alert('報價紀錄已儲存，建立/修改人已留痕。');
+                quoteMsg = '已存到公司雲端。任何一台電腦登入後都能開啟。';
+                await renderSavedRecords();
+            } catch (e) { quoteFail = { message: hgWhy(e), conflict: e.status === 409 }; }
+            finally { quoteBusy = false; drawQuoteBar(); }
         }
 
         function updateMetaDisplay() {
@@ -857,34 +943,40 @@
             if (uEl) uEl.innerText = quoteMeta.updatedBy ? `${quoteMeta.updatedBy}｜v${quoteMeta.version || 1}` : '--';
         }
 
-        function renderSavedRecords() {
+        function drawRecords() {
             const list = document.getElementById('savedRecordsList');
             if (!list) return;
-            const records = getRecords().filter(r => !r.archived);
-            if (!records.length) {
-                list.innerHTML = '<div style="padding:10px; color:#888; font-size:12px;">尚無本機報價紀錄</div>';
-                return;
-            }
-            list.innerHTML = records.slice(0, 20).map((r, i) => {
-                const meta = r.meta || {};
-                return `
+            const say = t => { list.innerHTML = '<div style="padding:10px; color:#888; font-size:12px;">' + escapeHTML(t) + '</div>'; };
+            if (!hgSigned) { list.innerHTML = '<div style="padding:10px; color:#888; font-size:12px;">登入後才看得到報價紀錄。 <button class="btn-small btn-ghost" onclick="renderSavedRecords(true)">登入</button></div>'; return; }
+            if (!quoteList) return say('讀取中…');
+            if (quoteList.error) return say('讀取失敗：' + quoteList.error);
+            const kw = String(hgEl('quoteSearch')?.value || '').trim().toLowerCase();
+            const records = quoteList.filter(r => !kw || [r.subject, r.client, r.id, r.by].join(' ').toLowerCase().includes(kw));
+            if (!records.length) return say(kw ? '沒有符合的報價' : '尚無報價紀錄');
+            list.innerHTML = records.slice(0, 100).map(r => `
                     <div class="record-item">
                         <div>
-                            <div class="record-title">${escapeHTML(r.subject || r.client || meta.quoteId || '未命名報價')}</div>
-                            <div class="record-meta">${escapeHTML(meta.quoteId || '--')}｜${escapeHTML(meta.updatedBy || meta.createdBy || '--')}｜${formatMoney(r.total || 0)}</div>
+                            <div class="record-title">${escapeHTML(r.subject || r.client || r.id)}</div>
+                            <div class="record-meta">${escapeHTML(r.id)}｜${escapeHTML(r.by || '--')}｜${formatMoney(r.total || 0)}</div>
                         </div>
                         <div class="record-actions">
-                            <button class="btn-small btn-gray" onclick="loadQuoteRecord('${escapeHTML(meta.quoteId)}')">載入</button>
-                            <button class="btn-small btn-ghost" onclick="archiveQuoteRecord('${escapeHTML(meta.quoteId)}')">封存</button>
+                            <button class="btn-small btn-gray" onclick="loadQuoteRecord('${escapeHTML(r.id)}')">載入</button>
+                            <button class="btn-small btn-ghost" onclick="archiveQuoteRecord('${escapeHTML(r.id)}')">封存</button>
                         </div>
-                    </div>
-                `;
-            }).join('');
+                    </div>`).join('');
+        }
+        async function renderSavedRecords(login) {
+            if (!hgSigned && !login) return drawRecords();
+            try {
+                await hgToken();
+                quoteList = quoteList && !quoteList.error ? quoteList : null; drawRecords();
+                const rows = await hgApi('office_records?kind=eq.quotation&data->>archived=is.null&select=id,version,subject:data->>subject,client:data->>client,total:data->>total,by:data->meta->>updatedBy&order=updated_at.desc&limit=1000');
+                quoteList = rows;
+            } catch (e) { quoteList = { error: hgWhy(e) }; }
+            drawRecords();
         }
 
-        function loadQuoteRecord(quoteId) {
-            const record = getRecords().find(r => r.meta && r.meta.quoteId === quoteId);
-            if (!record) return alert('找不到此報價紀錄。');
+        function fillQuote(record) {
             document.getElementById('inputSubject').value = record.subject || '';
             document.getElementById('inputDate').value = record.quoteDate || '';
             document.getElementById('inputValidDate').value = record.validDate || '';
@@ -898,28 +990,138 @@
             if (reason) reason.value = record.discountReason || '';
             document.getElementById('inputNotes').value = record.notes || '';
             items = Array.isArray(record.items) && record.items.length ? JSON.parse(JSON.stringify(record.items)) : [{ desc: '', qty: 1, price: 0 }];
-            quoteMeta = record.meta || createEmptyQuoteMeta();
+            quoteMeta = record.meta ? JSON.parse(JSON.stringify(record.meta)) : createEmptyQuoteMeta();
             renderInputItems();
             updateMetaDisplay();
         }
-
-        function archiveQuoteRecord(quoteId) {
+        async function loadQuoteRecord(quoteId) {
+            try {
+                const row = await quoteGet(quoteId);
+                if (!row) return alert('雲端找不到此報價紀錄。');
+                if (!confirmQuoteReplace()) return;
+                fillQuote(row.data); quoteBase = row.version; quoteAttempts = new Set(); quotePendingId = ''; quoteFail = null; quoteMsg = ''; quoteSaved = quoteSignature();
+                drawQuoteBar();
+            } catch (e) { alert('讀取失敗：' + hgWhy(e)); }
+        }
+        async function archiveQuoteRecord(quoteId) {
             const op = getCurrentOperator();
-            const reason = prompt('請輸入封存原因：');
-            if (!reason) return;
-            const records = getRecords();
-            const idx = records.findIndex(r => r.meta && r.meta.quoteId === quoteId);
-            if (idx < 0) return;
-            records[idx].archived = true;
-            records[idx].archiveReason = reason;
-            records[idx].archivedBy = op.name;
-            records[idx].archivedAt = new Date().toISOString();
-            if (!setRecords(records)) return;
-            appendGlobalAudit({ time: new Date().toISOString(), timeText: nowText(), operator: op.name, role: op.role || op.roleCode, action: '封存報價', quoteId, reason });
-            renderSavedRecords();
+            const reason = prompt('請輸入封存原因（封存後不能再修改）：');
+            if (!reason || !reason.trim()) return;
+            try {
+                const row = await quoteGet(quoteId);
+                if (!row) return alert('雲端找不到此報價紀錄。');
+                const now = new Date().toISOString(), data = row.data;
+                data.archived = true; data.archiveReason = reason.trim(); data.archivedBy = op.name; data.archivedAt = now;
+                data.meta.auditTrail = [{ time: now, timeText: nowText(), operator: op.name, role: op.role || op.roleCode, action: '封存報價', quoteId, reason: reason.trim() }, ...(data.meta.auditTrail || [])];
+                const out = await quotePut(data, row.version);
+                if (quoteMeta.quoteId === quoteId) quoteBase = out.version;
+                quoteMsg = '已封存。';
+            } catch (e) { alert('沒有封存：' + hgWhy(e)); }
+            drawQuoteBar();
+            return renderSavedRecords();
+        }
+        function quoteDownload(value, name) {
+            const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json;charset=utf-8' })); a.download = name; a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+        }
+
+        /* === 舊版留在這台電腦的報價：逐筆核對雲端，有的清掉，沒有的列出來 === */
+        const readLegacy = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+        async function scanLegacyQuotes(again) {
+            const raw = readLegacy(QUOTE_RECORDS_KEY), auditRaw = readLegacy(QUOTE_AUDIT_KEY);
+            if (!raw && !auditRaw) { quoteLeft = null; return drawQuoteBar(); }
+            let list, audit;
+            try {
+                list = JSON.parse(raw || '[]'); audit = JSON.parse(auditRaw || '[]');
+                if (!Array.isArray(list) || !Array.isArray(audit) || list.some(r => !r || typeof r !== 'object')) throw 0;
+            } catch (e) { quoteLeft = { broken: true, items: [] }; return drawQuoteBar(); }
+            try {
+                for (const r of list) if (!r.meta || !/^[A-Za-z0-9-]{4,60}$/.test(r.meta.quoteId || '')) r.meta = { ...createEmptyQuoteMeta(), ...(r.meta || {}), quoteId: 'QT-OLD-' + [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(HGQuoteGuard.canon(r))))].slice(0, 6).map(b => b.toString(16).padStart(2, '0')).join('') };
+                const cloud = new Map();
+                for (let i = 0; i < list.length; i += 40) (await hgApi('office_records?kind=eq.quotation&id=in.(' + list.slice(i, i + 40).map(r => '"' + r.meta.quoteId + '"').join(',') + ')&select=id,version,data')).forEach(x => cloud.set(x.id, x));
+                const items = list.map(r => { const full = HGQuoteGuard.withAudit(r, audit), row = cloud.get(r.meta.quoteId); return { id: r.meta.quoteId, raw: r, full, row, plan: HGQuoteGuard.plan(full, row && row.data) }; });
+                const ids = new Set(items.map(i => i.id)), orphan = audit.filter(a => a && !ids.has(a.quoteId));
+                const rest = items.filter(i => i.plan !== 'clear'), keep = new Set(rest.map(i => i.id));
+                if (rest.length < items.length || !items.length) { if (!pruneLegacyQuotes(raw, auditRaw, rest.map(i => i.raw), audit.filter(a => a && (keep.has(a.quoteId) || !ids.has(a.quoteId)))) && !again) return scanLegacyQuotes(true); }
+                quoteLeft = rest.length || orphan.length ? { items: rest, orphan, raw: readLegacy(QUOTE_RECORDS_KEY), auditRaw: readLegacy(QUOTE_AUDIT_KEY) } : null;
+            } catch (e) { quoteLeft = { items: [], error: '連不上雲端，無法核對；這台的舊資料先保留不動。（' + hgWhy(e) + '）' }; }
+            drawQuoteBar();
+        }
+        function pruneLegacyQuotes(raw, auditRaw, records, audit) {
+            if (readLegacy(QUOTE_RECORDS_KEY) !== raw || readLegacy(QUOTE_AUDIT_KEY) !== auditRaw) return false;
+            if (records.length) localStorage.setItem(QUOTE_RECORDS_KEY, JSON.stringify(records)); else localStorage.removeItem(QUOTE_RECORDS_KEY);
+            if (audit.length) localStorage.setItem(QUOTE_AUDIT_KEY, JSON.stringify(audit)); else localStorage.removeItem(QUOTE_AUDIT_KEY);
+            return true;
+        }
+        async function uploadLegacyQuotes(only) {
+            if (!quoteLeft || quoteBusy) return;
+            quoteBusy = true; quoteMsg = ''; drawQuoteBar();
+            const failed = [];
+            for (const i of quoteLeft.items.filter(x => only ? x.id === only : x.plan === 'upload')) {
+                try { const row = await quoteGet(i.id); if (!only && row) continue; await quotePut(i.full, row ? row.version : 0); } catch (e) { failed.push(hgWhy(e)); }
+            }
+            quoteBusy = false;
+            quoteMsg = failed.length ? '有 ' + failed.length + ' 筆沒有存成功：' + [...new Set(failed)].slice(0, 2).join('；') : '已存到公司雲端並讀回核對。';
+            await scanLegacyQuotes(); await renderSavedRecords();
+        }
+        function discardLegacyQuote(id) {
+            if (!confirm('確定從這台電腦清除這一筆？清除後這台不能復原。\n雲端的那一份不受影響。')) return;
+            const audit = JSON.parse(quoteLeft.auditRaw || '[]');
+            pruneLegacyQuotes(quoteLeft.raw, quoteLeft.auditRaw, quoteLeft.items.filter(i => i.id !== id).map(i => i.raw), audit.filter(a => a && a.quoteId !== id));
+            return scanLegacyQuotes();
+        }
+        function clearOrphanAudit() {
+            if (!confirm('確定清除這些找不到報價的稽核紀錄？建議先下載。')) return;
+            const gone = new Set(quoteLeft.orphan.map(a => a.quoteId));
+            pruneLegacyQuotes(quoteLeft.raw, quoteLeft.auditRaw, quoteLeft.items.map(i => i.raw), JSON.parse(quoteLeft.auditRaw || '[]').filter(a => a && !gone.has(a.quoteId)));
+            return scanLegacyQuotes();
+        }
+
+        const quoteBar = document.createElement('div');
+        quoteBar.id = 'quoteBar'; quoteBar.className = 'internal-only'; quoteBar.hidden = true; quoteBar.setAttribute('role', 'status'); quoteBar.setAttribute('data-testid', 'q2-bar');
+        document.body.appendChild(quoteBar);
+        function drawQuoteBar() {
+            const parts = [], btn = (act, text, main, id) => '<button class="' + (main ? 'main' : '') + '" data-q="' + act + '"' + (id ? ' data-id="' + escapeHTML(id) + '"' : '') + (quoteBusy ? ' disabled' : '') + '>' + text + '</button>';
+            if (quoteFail) parts.push('<section data-testid="q2-fail"><p><b>這張報價還沒存到公司雲端。</b>內容還在畫面上，請先不要關閉。</p><p>' + escapeHTML(quoteFail.message) + '</p><div class="acts">' + (quoteFail.conflict ? btn('take', '開啟雲端最新版', true) + btn('fork', '另存成新報價') : btn('save', '再存一次', true)) + btn('download', '下載我這份') + '</div></section>');
+            if (quoteLeft) {
+                const up = quoteLeft.items.filter(i => i.plan === 'upload'), hard = quoteLeft.items.filter(i => i.plan !== 'upload');
+                let h = '<section data-testid="q2-left"><p><b>這台電腦裡，舊版報價系統留下的資料</b></p>';
+                if (quoteLeft.error) h += '<p>' + escapeHTML(quoteLeft.error) + '</p><div class="acts">' + btn('rescan', '再核對一次') + '</div>';
+                if (quoteLeft.broken) h += '<p>舊資料讀不出來，已保留不動。</p><div class="acts">' + btn('raw', '下載原始內容') + '</div>';
+                if (up.length) h += '<p>雲端沒有的報價 ' + up.length + ' 筆</p><ul>' + up.slice(0, 50).map(i => '<li>' + escapeHTML((i.raw.subject || i.raw.client || i.id) + (i.raw.archived ? '（已封存）' : '')) + '</li>').join('') + '</ul><div class="acts">' + btn('upload', quoteBusy ? '處理中…' : '存到公司雲端，再從這台清除', true) + btn('raw', '先下載一份') + '</div>';
+                if (hard.length) h += '<p>需要你決定的 ' + hard.length + ' 筆：</p><ul>' + hard.map(i => '<li>' + escapeHTML(i.raw.subject || i.raw.client || i.id) + (i.plan === 'archived' ? '（雲端已封存）' : '（這台和雲端不同）') + '<div class="acts">' + (i.plan === 'choose' ? btn('use-local', '用這台的', false, i.id) : '') + btn('discard', '用雲端的，清掉這台的', false, i.id) + btn('one', '下載這一筆', false, i.id) + '</div></li>').join('') + '</ul>';
+                if (quoteLeft.orphan && quoteLeft.orphan.length) h += '<p>找不到報價的稽核紀錄 ' + quoteLeft.orphan.length + ' 筆</p><div class="acts">' + btn('orphan-save', '下載') + btn('orphan-clear', '清除') + '</div>';
+                parts.push(h + '</section>');
+            }
+            if (quoteMsg) parts.push('<section data-testid="q2-msg"><p>' + escapeHTML(quoteMsg) + '</p><div class="acts">' + btn('ok', '知道了') + '</div></section>');
+            quoteBar.hidden = !parts.length; quoteBar.classList.toggle('risk', !!quoteFail); quoteBar.innerHTML = parts.join('');
+        }
+        quoteBar.addEventListener('click', async ev => {
+            const b = ev.target.closest('button'); if (!b) return;
+            const act = b.dataset.q, id = b.dataset.id, item = quoteLeft && quoteLeft.items.find(i => i.id === id);
+            if (act === 'save') return saveQuoteRecord();
+            if (act === 'take') return loadQuoteRecord(quoteMeta.quoteId);
+            if (act === 'fork') { quoteMeta = createEmptyQuoteMeta(); quoteBase = 0; quoteAttempts = new Set(); quotePendingId = ''; return saveQuoteRecord(); }
+            if (act === 'download') return downloadQuoteJson();
+            if (act === 'upload') return uploadLegacyQuotes();
+            if (act === 'use-local' && item) { if (confirm('用這台的內容取代雲端那一張？雲端原本的內容會留在修改紀錄。')) return uploadLegacyQuotes(id); return; }
+            if (act === 'discard') return discardLegacyQuote(id);
+            if (act === 'one' && item) return quoteDownload(item.full, '報價_這台的舊資料_單筆.json');
+            if (act === 'raw') return quoteDownload({ records: readLegacy(QUOTE_RECORDS_KEY), audit: readLegacy(QUOTE_AUDIT_KEY) }, '報價_這台的舊資料.json');
+            if (act === 'orphan-save') return quoteDownload(quoteLeft.orphan, '報價_稽核紀錄.json');
+            if (act === 'orphan-clear') return clearOrphanAudit();
+            if (act === 'rescan') return scanLegacyQuotes();
+            if (act === 'ok') { quoteMsg = ''; drawQuoteBar(); }
+        });
+        window.addEventListener('beforeunload', e => { if (quoteDirty() || quoteBusy) { e.preventDefault(); e.returnValue = ''; } });
+        ['inputSubject', 'inputClient', 'inputClientAddress', 'inputDiscountReason', 'inputNotes', 'quoteSearch'].forEach(id => { const el = hgEl(id); if (el) el.autocomplete = 'off'; });
+        function hgAfterLogin() { renderSavedRecords(); scanLegacyQuotes(); }
+        async function hgSilent() {
+            try { await hgInit(); const u = await hgFirstUser(); if (!u) return; await hgAccess(u); await hgToken(); } catch (e) {}
         }
 
         function downloadQuoteJson() {
+            if (!confirm('下載的檔案含客戶資料，會留在這台電腦的下載資料夾。用完請移到公司指定的位置並從這台刪除。確定下載？')) return;
             const data = collectQuoteData();
             const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
             const a = document.createElement('a');
@@ -931,7 +1133,8 @@
         }
 
         function loadBlankQuote() {
-            if (!confirm('確定建立新的空白報價？目前未儲存修改可能會遺失。')) return;
+            if (!confirm(quoteDirty() ? '目前這張報價還有修改沒存到公司雲端。確定不存，直接開新報價嗎？' : '確定建立新的空白報價？')) return;
+            quoteBase = 0; quoteAttempts = new Set(); quotePendingId = ''; quoteFail = null; quoteMsg = '';
             quoteMeta = createEmptyQuoteMeta();
             items = [{ desc: '', qty: 1, price: 0 }];
             document.getElementById('inputSubject').value = '';
@@ -946,20 +1149,15 @@
             autoFillContactFromSession();
             renderInputItems();
             updateMetaDisplay();
+            quoteSaved = quoteSignature(); drawQuoteBar();
         }
 
-        window.addEventListener('DOMContentLoaded', () => {
-            initPortalBinding();
-            renderInputItems();
-            renderSavedRecords();
-            updateMetaDisplay();
-        });
-
-        // 先執行一次，支援舊瀏覽器未觸發 DOMContentLoaded 的情境
         initPortalBinding();
         renderInputItems();
+        quoteSaved = quoteSignature();
         renderSavedRecords();
         updateMetaDisplay();
+        hgSilent();
     </script>
 <!-- Chosen Palette: Existing Red/Blue Professional -->
 <!-- Application Structure Plan: Split view quotation editor with live preview. Left side controls input, right side displays A4 print preview. -->

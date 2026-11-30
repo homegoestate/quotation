@@ -57,8 +57,12 @@ test('same-origin parent origin verification remains intact',()=>{
  assert.match(html,/event\.origin !== window\.location\.origin/);
  assert.match(html,/window\.parent\.postMessage\(\{ type: 'HG_MODULE_READY', module: 'quotation' \}, window\.location\.origin\)/);
 });
-test('quotation and audit record storage code has not been removed',()=>{
- assert.match(html,/localStorage\.setItem\(QUOTE_RECORDS_KEY, JSON\.stringify\(records\)\)/);
- assert.match(html,/localStorage\.setItem\(QUOTE_AUDIT_KEY, JSON\.stringify\(logs\)\)/);
- assert.match(html,/downloadQuotationBackup\(records, getGlobalAudit\(\), 'records-save-failed'\)/);
+test('quotation and audit records are kept in company cloud only, never written to the browser',()=>{
+ assert.doesNotMatch(html,/localStorage\.setItem\(QUOTE_RECORDS_KEY, JSON\.stringify\(records\)\)(?!; else localStorage\.removeItem)/);
+ const writes=[...html.matchAll(/localStorage\.setItem\(/g)].length;
+ const prune=fragment('function pruneLegacyQuotes(','async function uploadLegacyQuotes');
+ assert.equal([...prune.matchAll(/localStorage\.setItem\(/g)].length,2);
+ assert.equal(writes,2,'only the legacy clean-up may write, and it only writes back what is not yet in the cloud');
+ assert.match(html,/office_records\?on_conflict=kind,id/);
+ assert.match(html,/base_version: base/);
 });
