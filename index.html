@@ -201,8 +201,11 @@
             line-height: 1.45;
             margin-top: 8px;
         }
+        /* 左側面板是 flex 直欄：內容超過一頁時，可捲動的報價清單會被擠成 0 高度而看不見，所以禁止子項目被壓縮 */
+        .control-panel > * { flex-shrink: 0; }
         .record-list {
-            max-height: 160px;
+            min-height: 60px;
+            max-height: 260px;
             overflow-y: auto;
             border: 1px solid #e2e8f0;
             border-radius: 8px;
@@ -378,7 +381,9 @@
             <button class="btn-small btn-ghost" onclick="downloadQuoteJson()">⬇ 下載 JSON</button>
             <button class="btn-small btn-gray" onclick="loadBlankQuote()">＋ 新報價</button>
             <button class="btn-small btn-yellow" onclick="renderSavedRecords(true)">↻ 重新整理</button>
+            <button class="btn-small btn-ghost" style="grid-column:1 / -1" onclick="importQuoteJson()">📂 匯入 JSON（帶入之前下載的報價）</button>
         </div>
+        <input type="file" id="quoteImportFile" accept=".json,application/json" style="display:none" onchange="onQuoteImportFile(this)">
         <input class="internal-only" id="quoteSearch" type="search" autocomplete="off" placeholder="搜尋專案、客戶、編號、承辦" oninput="drawRecords()" style="width:100%;box-sizing:border-box;margin-top:8px;padding:8px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px">
         <div class="record-list internal-only" id="savedRecordsList">
             <div style="padding:10px; color:#888; font-size:12px;">尚無報價紀錄</div>
@@ -1130,6 +1135,50 @@
             a.download = `${safeName}_報價紀錄.json`;
             a.click();
             setTimeout(() => URL.revokeObjectURL(a.href), 500);
+        }
+
+        /* === 匯入 JSON：只帶入畫面，不寫進這台電腦；要按「儲存到公司雲端」才會存檔 === */
+        function importQuoteJson() { const f = hgEl('quoteImportFile'); if (!f) return; f.value = ''; f.click(); }
+        function pickImportedQuote(parsed) {
+            let list = null;
+            if (parsed && typeof parsed.records === 'string') { try { list = JSON.parse(parsed.records); } catch (e) { list = null; } }   // 「先下載一份」的舊資料格式
+            else if (parsed && Array.isArray(parsed.records)) list = parsed.records;                                                   // 完整備份格式
+            else if (Array.isArray(parsed)) list = parsed;
+            if (!list) return parsed;
+            list = list.filter(r => r && typeof r === 'object');
+            if (!list.length) { alert('這個檔案裡沒有報價。'); return null; }
+            if (list.length === 1) return list[0];
+            const pick = prompt('這個檔案共有 ' + list.length + ' 筆報價，請輸入要帶入第幾筆：\n' + list.slice(0, 40).map((r, i) => (i + 1) + '. ' + (r.subject || r.client || (r.meta && r.meta.quoteId) || '未命名報價')).join('\n'), '1');
+            if (pick === null) return null;
+            const n = parseInt(pick, 10);
+            if (!(n >= 1 && n <= list.length)) { alert('號碼不正確，沒有帶入。'); return null; }
+            return list[n - 1];
+        }
+        async function onQuoteImportFile(input) {
+            const file = input.files && input.files[0]; if (!file) return;
+            let parsed;
+            try { parsed = JSON.parse(await file.text()); } catch (e) { return alert('這個檔案不是有效的 JSON，沒有帶入。'); }
+            const record = pickImportedQuote(parsed);
+            if (!record) return;
+            if (typeof record !== 'object' || !('subject' in record || 'client' in record || Array.isArray(record.items))) return alert('看不出這是報價紀錄，沒有帶入。');
+            if (!confirmQuoteReplace()) return;
+            const clean = JSON.parse(JSON.stringify(record));
+            clean.items = (Array.isArray(clean.items) ? clean.items : []).filter(i => i && typeof i === 'object').map(i => ({ desc: String(i.desc ?? ''), qty: Number(i.qty) || 0, price: Number(i.price) || 0 }));
+            const id = clean.meta && /^[A-Za-z0-9-]{4,60}$/.test(clean.meta.quoteId || '') ? clean.meta.quoteId : '';
+            let row = null, asNew = !id, note = '';
+            if (id) {
+                try { row = await quoteGet(id); }
+                catch (e) { asNew = true; note = '（無法核對雲端：' + hgWhy(e) + '，先當成新報價）'; }
+                if (row) asNew = !confirm('雲端已經有這張報價（' + id + '，目前第 ' + row.version + ' 版）。\n\n按「確定」：用檔案內容修改這張，存檔後成為它的新版本。\n按「取消」：當成一張新報價，存檔時給新編號。');
+            }
+            fillQuote(clean);
+            if (asNew) { quoteMeta = createEmptyQuoteMeta(); quoteBase = 0; }
+            else if (row) { quoteMeta = JSON.parse(JSON.stringify((row.data && row.data.meta) || clean.meta)); quoteBase = row.version; }
+            else { quoteBase = 0; }   // 雲端沒有這個編號（舊版只存在電腦裡的報價）：沿用原編號上傳
+            quoteAttempts = new Set(); quotePendingId = ''; quoteFail = null; quoteSaved = '';
+            updateMetaDisplay();
+            quoteMsg = '已帶入「' + (clean.subject || clean.client || id || '未命名報價') + '」' + note + '。確認內容後，按「儲存到公司雲端」才會存檔。';
+            drawQuoteBar();
         }
 
         function loadBlankQuote() {
