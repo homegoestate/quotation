@@ -4,293 +4,361 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>宏國/易丞地政 - 專業報價系統</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@500;700;900&display=swap" rel="stylesheet">
     <style>
         :root {
-            --primary-color: #c8102e;
-            --secondary-color: #005a87;
-            --gray-text: #555;
-            --bg-color: #f0f2f5;
+            --ink: #1d2433;           /* 主文字：深墨藍 */
+            --ink-soft: #4a5468;
+            --muted: #8a93a6;
+            --line: #e3e0d8;          /* 細線：暖灰 */
+            --line-strong: #c9c3b6;
+            --paper: #ffffff;
+            --canvas: #e9e5dd;        /* 預覽區底色：暖紙灰 */
+            --navy: #16325c;          /* 品牌藍（沉穩） */
+            --navy-soft: #eef2f8;
+            --brand-red: #b4122b;     /* 品牌紅，只做點綴 */
+            --gold: #a8874a;          /* 金色細線 */
+            --panel: #faf9f6;
+            --radius: 10px;
+            --sans: "Noto Sans TC", "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            --serif: "Noto Serif TC", "PMingLiU", "Songti TC", serif;
+
+            /* 舊變數名稱保留，避免外部樣式引用失效 */
+            --primary-color: var(--brand-red);
+            --secondary-color: var(--navy);
+            --gray-text: var(--ink-soft);
+            --bg-color: var(--canvas);
         }
 
+        * { box-sizing: border-box; }
         body {
-            font-family: "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-            background-color: var(--bg-color);
+            font-family: var(--sans);
+            background: var(--canvas);
+            color: var(--ink);
             margin: 0;
-            padding: 0;
             display: flex;
             height: 100vh;
-            overflow: hidden; /* 防止整體捲軸，由內部區塊處理 */
+            overflow: hidden;
+            -webkit-font-smoothing: antialiased;
         }
 
-        /* --- 左側控制面板 --- */
+        /* ============ 左側控制面板 ============ */
         .control-panel {
-            width: 400px;
-            min-width: 320px;
-            background: white;
-            padding: 20px;
-            border-right: 1px solid #ddd;
-            overflow-y: auto; /* 獨立捲軸 */
-            box-shadow: 2px 0 10px rgba(0,0,0,0.05);
+            width: 410px;
+            min-width: 340px;
+            background: var(--panel);
+            border-right: 1px solid var(--line);
+            overflow-y: auto;
             z-index: 10;
             display: flex;
             flex-direction: column;
-            /* 讓底部不被切掉 */
-            padding-bottom: 50px; 
-        }
-
-        .control-panel h2 {
-            margin-top: 0;
-            color: #333;
-            border-bottom: 2px solid var(--primary-color);
-            padding-bottom: 10px;
-            font-size: 1.5rem;
-        }
-
-        .section-title {
-            font-size: 0.9rem;
-            color: var(--secondary-color);
-            font-weight: bold;
-            margin: 20px 0 10px 0;
-            text-transform: uppercase;
-            border-bottom: 1px solid #eee;
-            padding-bottom: 5px;
-        }
-
-        .form-group { margin-bottom: 12px; }
-        .form-group label { display: block; margin-bottom: 5px; font-weight: bold; font-size: 0.9rem; color: #333; }
-        .form-group input, .form-group textarea, .form-group select {
-            width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; font-size: 1rem;
-        }
-
-        .btn {
-            background-color: var(--secondary-color);
-            color: white;
-            border: none;
-            padding: 12px;
-            border-radius: 4px;
-            cursor: pointer;
-            width: 100%;
-            margin-top: 15px;
-            font-size: 1rem;
-            font-weight: bold;
-            transition: 0.3s;
-        }
-        .btn:hover { background-color: #004466; }
-        .btn-green { background-color: #28a745; margin-top: 5px;}
-        .btn-red { background-color: #dc3545; width: auto; padding: 8px 12px; font-size: 0.9rem;}
-
-        .item-row {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 5px;
-            margin-bottom: 10px;
-            padding: 10px;
-            background: #f8f9fa;
-            border-radius: 6px;
-            border: 1px solid #e9ecef;
-        }
-        .item-row input[type="text"] { flex: 2; min-width: 150px; }
-        .item-row input[type="number"] { flex: 1; min-width: 60px; }
-        
-        /* --- 右側預覽區 --- */
-        .preview-container {
-            flex: 1;
-            background: #525659;
-            padding: 40px;
-            overflow: auto; /* 允許捲動 */
-            display: flex;
-            justify-content: center;
-            align-items: flex-start;
-        }
-
-        .a4-page {
-            background: white;
-            width: 210mm;
-            /* 讓高度隨內容延伸，但最少為 A4 高度 */
-            min-height: 297mm; 
-            padding: 15mm 20mm;
-            box-shadow: 0 0 20px rgba(0,0,0,0.5);
-            box-sizing: border-box;
-            position: relative;
-        }
-
-        /* --- 報價單排版 --- */
-        .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 20px; border-bottom: 3px solid var(--secondary-color); padding-bottom: 15px; }
-        .logos { display: flex; gap: 15px; align-items: center; }
-        .logos img { height: 60px; object-fit: contain; }
-        .company-info { text-align: right; font-size: 12px; color: var(--gray-text); line-height: 1.4; }
-        .company-info h1 { margin: 0 0 5px 0; color: #333; font-size: 16px; font-weight: 800; }
-        
-        .quote-title { text-align: center; font-size: 24px; font-weight: bold; margin: 20px 0; letter-spacing: 3px; color: #222; }
-
-        .info-grid { display: flex; justify-content: space-between; margin-bottom: 30px; gap: 20px; flex-wrap: wrap; }
-        .client-info, .meta-info { width: 48%; min-width: 250px; }
-        .info-row { display: flex; margin-bottom: 8px; border-bottom: 1px solid #f0f0f0; padding-bottom: 2px; }
-        .info-label { width: 85px; font-weight: bold; color: #444; font-size: 14px; }
-        .info-value { flex: 1; color: #000; font-size: 14px; word-break: break-all; }
-
-        table.quote-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
-        table.quote-table th { background-color: var(--secondary-color); color: white; padding: 8px 10px; text-align: left; font-size: 14px; border: 1px solid var(--secondary-color); }
-        table.quote-table td { padding: 8px 10px; border: 1px solid #ddd; color: #333; font-size: 14px; }
-        .text-right { text-align: right; }
-        .text-center { text-align: center; }
-
-        .totals-section { width: 50%; margin-left: auto; min-width: 200px; }
-        .total-row { display: flex; justify-content: space-between; padding: 6px 10px; font-size: 14px; }
-        .total-row.final { background-color: #f8f9fa; font-weight: bold; border-top: 2px solid #333; font-size: 16px; margin-top: 10px; padding: 10px; }
-
-        .notes-section { margin-top: 30px; padding: 15px; border: 1px solid #eee; border-left: 5px solid var(--primary-color); background-color: #fffbfc; font-size: 13px; line-height: 1.6; white-space: pre-wrap; text-align: left; }
-        
-        .signature-section { margin-top: 60px; display: flex; justify-content: space-between; page-break-inside: avoid; }
-        .sig-box { width: 40%; border-top: 1px solid #333; padding-top: 10px; text-align: center; font-size: 14px; }
-
-
-        /* === ERP Portal / Audit Extension v1 === */
-        .internal-only { display: block; }
-        .portal-banner {
-            background: linear-gradient(135deg, #0f172a, #1e3a8a);
-            color: white;
-            border-radius: 10px;
-            padding: 12px;
-            margin: 10px 0 14px;
-            box-shadow: 0 4px 12px rgba(15, 23, 42, .18);
-        }
-        .portal-banner .status-line { display:flex; justify-content:space-between; gap:8px; align-items:center; flex-wrap:wrap; }
-        .portal-user { font-weight: 800; font-size: 15px; color: #facc15; }
-        .portal-role {
-            background: rgba(255,255,255,.14);
-            border: 1px solid rgba(255,255,255,.25);
-            border-radius: 999px;
-            padding: 3px 9px;
-            font-size: 12px;
-            font-weight: 700;
-        }
-        .portal-hint { margin-top: 6px; font-size: 12px; color: #dbeafe; line-height: 1.45; }
-        .audit-panel {
-            background: #f8fafc;
-            border: 1px solid #dbe4ee;
-            border-radius: 10px;
-            padding: 10px;
-            font-size: 12px;
-            color: #334155;
-        }
-        .audit-row { display:flex; justify-content:space-between; gap:10px; border-bottom:1px dashed #dbe4ee; padding:5px 0; }
-        .audit-row:last-child { border-bottom:none; }
-        .btn-small {
-            border: none;
-            border-radius: 6px;
-            padding: 8px 10px;
-            cursor: pointer;
-            font-size: 13px;
-            font-weight: 700;
-            transition: .2s;
-        }
-        .btn-small:hover { transform: translateY(-1px); filter: brightness(.98); }
-        .btn-blue { background:#005a87; color:white; }
-        .btn-gray { background:#e2e8f0; color:#334155; }
-        .btn-yellow { background:#f59e0b; color:white; }
-        .btn-ghost { background:white; color:#005a87; border:1px solid #b6d7e8; }
-        .internal-note {
-            background: #fff7ed;
-            border: 1px solid #fed7aa;
-            border-left: 4px solid #f97316;
-            border-radius: 8px;
-            padding: 8px;
-            font-size: 12px;
-            color: #9a3412;
-            line-height: 1.45;
-            margin-top: 8px;
+            padding: 0 18px 120px;
         }
         /* 左側面板是 flex 直欄：內容超過一頁時，可捲動的報價清單會被擠成 0 高度而看不見，所以禁止子項目被壓縮 */
         .control-panel > * { flex-shrink: 0; }
-        .record-list {
-            min-height: 60px;
-            max-height: 260px;
-            overflow-y: auto;
-            border: 1px solid #e2e8f0;
-            border-radius: 8px;
-            background: white;
-            margin-top: 8px;
-        }
-        .record-item {
-            padding: 8px 10px;
-            border-bottom: 1px solid #f1f5f9;
-            display: grid;
-            grid-template-columns: 1fr auto;
-            gap: 8px;
-            align-items: center;
-            font-size: 12px;
-        }
-        .record-item:last-child { border-bottom:none; }
-        .record-title { font-weight: 800; color:#0f172a; }
-        .record-meta { color:#64748b; margin-top:2px; }
-        .record-actions { display:flex; gap:5px; }
-        .danger-text { color:#dc2626; font-size:12px; font-weight:700; display:none; margin-top:4px; }
 
-        /* Q2：公司雲端 */
-        #quoteBar { position:fixed; left:50%; transform:translateX(-50%); bottom:14px; z-index:9000; width:min(740px, calc(100vw - 20px)); box-sizing:border-box; max-height:50vh; overflow:auto; background:#fffbeb; border:1px solid #d97706; border-radius:10px; padding:10px 14px; font-size:14px; line-height:1.6; color:#4a2c05; box-shadow:0 10px 30px rgba(0,0,0,.28); }
+        .cp-head {
+            position: sticky; top: 0; z-index: 5;
+            margin: 0 -18px 14px; padding: 16px 18px 14px;
+            background: rgba(250, 249, 246, .94);
+            backdrop-filter: blur(6px);
+            border-bottom: 1px solid var(--line);
+            display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        }
+        .cp-brand { display: flex; align-items: center; gap: 11px; }
+        .cp-mark {
+            width: 38px; height: 38px; border-radius: 9px;
+            background: var(--navy); color: #fff;
+            display: grid; place-items: center;
+            font-family: var(--serif); font-weight: 900; font-size: 15px; letter-spacing: .5px;
+            box-shadow: inset 0 -3px 0 var(--brand-red);
+        }
+        .cp-title { font-family: var(--serif); font-weight: 700; font-size: 18px; letter-spacing: 2px; color: var(--ink); }
+        .cp-sub { font-size: 11.5px; color: var(--muted); margin-top: 1px; letter-spacing: .3px; }
+        .cp-secure { font-size: 11px; color: var(--muted); white-space: nowrap; border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px; background: #fff; }
+
+        .cp-card {
+            background: #fff;
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
+            padding: 14px 14px 4px;
+            margin-bottom: 12px;
+            box-shadow: 0 1px 2px rgba(29, 36, 51, .04);
+        }
+        .section-title {
+            display: flex; align-items: center; gap: 8px;
+            font-size: 13px; font-weight: 700; color: var(--ink);
+            letter-spacing: 1px; margin: 0 0 12px;
+        }
+        .section-title .no {
+            font-family: var(--serif); font-size: 12px; color: var(--gold);
+            border: 1px solid #e2d6bd; border-radius: 6px; padding: 0 6px; letter-spacing: 0;
+        }
+        .form-group { margin-bottom: 11px; }
+        .form-group label { display: block; margin-bottom: 5px; font-weight: 500; font-size: 12.5px; color: var(--ink-soft); }
+        .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .form-group input, .form-group textarea, .form-group select,
+        .item-row input {
+            width: 100%;
+            padding: 9px 11px;
+            border: 1px solid var(--line-strong);
+            border-radius: 8px;
+            font-size: 14.5px;
+            font-family: var(--sans);
+            color: var(--ink);
+            background: #fff;
+            transition: border-color .15s, box-shadow .15s;
+        }
+        .form-group textarea { line-height: 1.6; resize: vertical; }
+        .form-group input:focus, .form-group textarea:focus, .item-row input:focus, #quoteSearch:focus {
+            outline: none; border-color: var(--navy); box-shadow: 0 0 0 3px rgba(22, 50, 92, .12);
+        }
+        .form-group input::placeholder, .form-group textarea::placeholder, .item-row input::placeholder { color: #b3b9c6; }
+
+        /* 項目列 */
+        .item-row {
+            border: 1px solid var(--line);
+            border-radius: 9px;
+            padding: 10px;
+            margin-bottom: 9px;
+            background: #fcfbf8;
+        }
+        .item-head { display: flex; align-items: center; gap: 8px; }
+        .item-no { font-family: var(--serif); color: var(--gold); font-weight: 700; width: 18px; text-align: center; flex: none; }
+        .item-del {
+            flex: none; width: 30px; height: 30px; border-radius: 7px; border: 1px solid var(--line);
+            background: #fff; color: var(--muted); cursor: pointer; font-size: 13px;
+        }
+        .item-del:hover { color: var(--brand-red); border-color: #e9b8c0; background: #fff6f7; }
+        .item-nums { display: grid; grid-template-columns: 1fr 1.3fr 1.2fr; gap: 8px; margin-top: 8px; padding-left: 26px; align-items: end; }
+        .item-nums label { font-size: 11.5px; color: var(--muted); display: block; }
+        .item-nums label input { margin-top: 3px; }
+        .item-amt { text-align: right; font-weight: 700; color: var(--navy); font-size: 14px; padding-bottom: 9px; font-variant-numeric: tabular-nums; }
+
+        /* 按鈕 */
+        .btn {
+            display: flex; align-items: center; justify-content: center; gap: 8px;
+            width: 100%;
+            border: none; border-radius: 9px;
+            padding: 12px; margin: 4px 0 12px;
+            font-size: 15px; font-weight: 700; font-family: var(--sans);
+            cursor: pointer; transition: background .15s, transform .1s;
+            background: var(--navy); color: #fff; letter-spacing: 1px;
+        }
+        .btn:hover { background: #0f2547; }
+        .btn:active { transform: translateY(1px); }
+        .btn-add {
+            background: #fff; color: var(--navy); border: 1px dashed #9fb0ca; margin: 2px 0 12px; padding: 10px; font-size: 14px; letter-spacing: 0;
+        }
+        .btn-add:hover { background: var(--navy-soft); }
+        .btn-print { padding: 14px; font-size: 16px; margin-bottom: 6px; box-shadow: 0 6px 16px rgba(22, 50, 92, .22); }
+        .fit-hint { font-size: 12px; color: var(--muted); text-align: center; margin-bottom: 14px; min-height: 1.2em; }
+        .fit-hint.warn { color: #9a5b00; }
+
+        /* ============ 內部留痕 / ERP ============ */
+        .internal-only { display: block; }
+        .portal-banner {
+            background: linear-gradient(135deg, #16325c, #233f6e);
+            color: #fff;
+            border-radius: var(--radius);
+            padding: 12px 14px;
+            margin: 0 0 12px;
+        }
+        .portal-banner .status-line { display:flex; justify-content:space-between; gap:8px; align-items:center; flex-wrap:wrap; }
+        .portal-user { font-weight: 700; font-size: 15px; color: #f3dfb2; letter-spacing: 1px; }
+        .portal-role { background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.25); border-radius: 999px; padding: 2px 10px; font-size: 12px; }
+        .portal-hint { margin-top: 6px; font-size: 12px; color: #d3dcec; line-height: 1.5; }
+        .audit-panel { background: #fcfbf8; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; color: var(--ink-soft); }
+        .audit-row { display:flex; justify-content:space-between; gap:10px; border-bottom:1px dashed var(--line); padding:6px 0; }
+        .audit-row:last-child { border-bottom:none; }
+        .audit-row strong { color: var(--ink); font-weight: 600; text-align: right; }
+        .btn-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
+        .btn-small {
+            border: 1px solid transparent; border-radius: 8px; padding: 9px 10px; cursor: pointer;
+            font-size: 13px; font-weight: 700; font-family: var(--sans); transition: .15s;
+        }
+        .btn-small:hover { filter: brightness(.97); }
+        .btn-blue { background: var(--navy); color: #fff; }
+        .btn-gray { background: #efede7; color: var(--ink); border-color: var(--line); }
+        .btn-yellow { background: #fff; color: #8a5a00; border-color: #e6cf9c; }
+        .btn-ghost { background: #fff; color: var(--navy); border-color: #c8d3e4; }
+        .internal-note { background:#fff7ed; border:1px solid #fed7aa; border-left:4px solid #f97316; border-radius:8px; padding:8px; font-size:12px; color:#9a3412; line-height:1.45; margin-top:8px; }
+        #quoteSearch { width:100%; margin-top:10px; padding:9px 11px; border:1px solid var(--line-strong); border-radius:8px; font-size:13.5px; font-family: var(--sans); }
+        .record-list {
+            min-height: 60px; max-height: 280px; overflow-y: auto;
+            border: 1px solid var(--line); border-radius: 8px; background: #fff; margin: 8px 0 14px;
+        }
+        .record-item { padding: 9px 11px; border-bottom: 1px solid #f1eee8; display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; font-size: 12.5px; }
+        .record-item:hover { background: #fbfaf7; }
+        .record-item:last-child { border-bottom: none; }
+        .record-title { font-weight: 700; color: var(--ink); }
+        .record-meta { color: var(--muted); margin-top: 2px; font-size: 11.5px; }
+        .record-actions { display:flex; gap:5px; }
+        .record-actions .btn-small { padding: 6px 9px; font-size: 12px; }
+        .danger-text { color: var(--brand-red); font-size: 12px; font-weight: 700; display: none; margin-top: 5px; }
+
+        /* Q2：公司雲端提示列 */
+        #quoteBar { position:fixed; left:50%; transform:translateX(-50%); bottom:14px; z-index:9000; width:min(740px, calc(100vw - 20px)); max-height:50vh; overflow:auto; background:#fffbeb; border:1px solid #d9a441; border-radius:12px; padding:11px 15px; font-size:14px; line-height:1.6; color:#4a2c05; box-shadow:0 12px 32px rgba(29,36,51,.22); }
         #quoteBar.risk { background:#fef2f2; border-color:#b91c1c; color:#5f1212; }
         #quoteBar[hidden] { display:none; }
-        @media screen and (min-width: 901px) { #quoteBar { left:calc(50vw + 200px); width:min(740px, calc(100vw - 430px)); } }
-        #quoteBar section + section { border-top:1px solid rgba(0,0,0,.14); margin-top:8px; padding-top:8px; }
+        @media screen and (min-width: 901px) { #quoteBar { left:calc(50vw + 205px); width:min(740px, calc(100vw - 440px)); } }
+        #quoteBar section + section { border-top:1px solid rgba(0,0,0,.12); margin-top:8px; padding-top:8px; }
         #quoteBar p { margin:0; } #quoteBar ul { margin:4px 0; padding-left:20px; }
         #quoteBar .acts { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
-        #quoteBar button { border:1px solid #92400e; background:#fff; color:#4a2c05; border-radius:7px; padding:5px 11px; font-weight:700; cursor:pointer; font-size:13.5px; }
+        #quoteBar button { border:1px solid #92400e; background:#fff; color:#4a2c05; border-radius:7px; padding:5px 11px; font-weight:700; cursor:pointer; font-size:13.5px; font-family: var(--sans); }
         #quoteBar button.main { background:#92400e; color:#fff; } #quoteBar button:disabled { opacity:.55; cursor:wait; }
         #hg-case-login { position:fixed; inset:0; z-index:9500; background:rgba(15,23,42,.72); display:flex; align-items:center; justify-content:center; padding:16px; }
         #hg-case-login form { background:#fff; color:#1e293b; border-radius:12px; padding:24px; width:100%; max-width:360px; display:flex; flex-direction:column; gap:12px; }
         #hg-case-login h2 { margin:0; font-size:19px; } #hg-case-login p { margin:0; font-size:13px; color:#475569; line-height:1.6; }
         #hg-case-login input { font-size:16px; padding:10px 12px; border:1px solid #cbd5e1; border-radius:8px; }
-        #hg-case-login button { font-size:16px; padding:10px; border:0; border-radius:8px; background:#0f766e; color:#fff; font-weight:700; cursor:pointer; }
+        #hg-case-login button { font-size:16px; padding:10px; border:0; border-radius:8px; background:var(--navy); color:#fff; font-weight:700; cursor:pointer; }
         #hg-case-login button.cancel { background:#e2e8f0; color:#334155; }
         #hg-case-login .err { color:#b91c1c; font-size:13px; min-height:1em; }
 
-        /* --- 手機/平板 RWD 調整 --- */
-        @media screen and (max-width: 900px) {
-            body { flex-direction: column; overflow: auto; height: auto; }
-            
-            .control-panel { 
-                width: 100%; 
-                border-right: none; 
-                border-bottom: 1px solid #ddd; 
-                padding-bottom: 30px;
-            }
-
-            .preview-container {
-                width: 100%;
-                padding: 10px;
-                background: #e0e0e0;
-                display: block; /* 讓內容可滑動 */
-                overflow-x: auto; /* 允許橫向捲動查看報價單 */
-            }
-
-            .a4-page {
-                margin: 0 auto; /* 居中 */
-                /* 在手機上保持 A4 寬度，讓使用者滑動查看，避免擠壓變形 */
-                min-width: 210mm; 
-            }
+        /* ============ 右側 A4 預覽 ============ */
+        .preview-container {
+            flex: 1;
+            background: var(--canvas);
+            padding: 36px 36px 140px;
+            overflow: auto;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+        }
+        /* 螢幕預覽與列印用同一個內容寬度（186mm），所見即所印 */
+        .a4-page {
+            background: var(--paper);
+            width: 210mm;
+            min-height: 297mm;
+            padding: 12mm;
+            box-shadow: 0 1px 3px rgba(29,36,51,.08), 0 18px 40px rgba(29,36,51,.14);
+            position: relative;
+            flex: none;
+        }
+        .doc {
+            min-height: 273mm;
+            display: flex;
+            flex-direction: column;
+            font-family: var(--sans);
+            color: var(--ink);
+            font-size: 13px;
+            line-height: 1.55;
         }
 
-        /* --- 列印模式 --- */
+        /* 抬頭 */
+        .header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-bottom: 12px; }
+        .logos { display: flex; gap: 14px; align-items: center; }
+        .logos img { height: 54px; object-fit: contain; }
+        .company-info { text-align: right; font-size: 11px; color: var(--ink-soft); line-height: 1.65; }
+        .company-info h1 { margin: 0 0 4px; color: var(--ink); font-family: var(--serif); font-size: 15.5px; font-weight: 700; letter-spacing: 1.5px; }
+        .rule { height: 0; border-top: 2px solid var(--navy); border-bottom: 1px solid var(--gold); padding-top: 2px; margin-bottom: 18px; }
+
+        /* 標題列 */
+        .title-row { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 18px; gap: 16px; }
+        .quote-title { font-family: var(--serif); font-size: 30px; font-weight: 900; letter-spacing: 12px; color: var(--ink); line-height: 1; }
+        .quote-title small { display: block; font-family: var(--sans); font-size: 10.5px; font-weight: 500; letter-spacing: 5px; color: var(--gold); margin-top: 8px; }
+        .quote-no { text-align: right; font-size: 11px; color: var(--muted); letter-spacing: 1px; }
+        .quote-no strong { display: block; font-size: 14px; color: var(--ink); letter-spacing: .5px; font-variant-numeric: tabular-nums; margin-top: 2px; }
+
+        /* 客戶 / 報價資訊 */
+        .info-grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 0 26px; margin-bottom: 20px; border-top: 1px solid var(--line); }
+        .info-row { display: flex; align-items: baseline; padding: 7px 0; border-bottom: 1px solid var(--line); }
+        .info-label { width: 74px; flex: none; color: var(--muted); font-size: 11.5px; letter-spacing: 1px; }
+        .info-value { flex: 1; color: var(--ink); font-size: 13.5px; font-weight: 500; word-break: break-all; min-height: 1.4em; }
+
+        /* 項目表 */
+        table.quote-table { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-variant-numeric: tabular-nums; }
+        table.quote-table th {
+            background: var(--navy); color: #fff; font-weight: 500; font-size: 11.5px; letter-spacing: 1.5px;
+            padding: 8px 10px; text-align: left;
+            -webkit-print-color-adjust: exact; print-color-adjust: exact;
+        }
+        table.quote-table td { padding: 9px 10px; border-bottom: 1px solid var(--line); font-size: 13px; vertical-align: top; }
+        table.quote-table tbody tr:nth-child(even) td { background: #faf9f6; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .c-no { width: 7%; text-align: center; color: var(--muted); }
+        .c-desc { width: 45%; word-break: break-all; }
+        .c-qty { width: 10%; text-align: center; }
+        .c-num { width: 19%; text-align: right; white-space: nowrap; }
+        .c-amt { font-weight: 600; }
+        table.quote-table th.c-num { text-align: right; }
+        table.quote-table th.c-no, table.quote-table th.c-qty { text-align: center; }
+        .text-right { text-align: right; } .text-center { text-align: center; }
+
+        /* 合計 */
+        .totals-section { width: 46%; margin-left: auto; font-variant-numeric: tabular-nums; }
+        .total-row { display: flex; justify-content: space-between; padding: 5px 10px; font-size: 12.5px; color: var(--ink-soft); }
+        .total-row.discount { color: var(--brand-red); }
+        .total-row.final {
+            margin-top: 6px; padding: 11px 12px;
+            background: var(--navy); color: #fff; border-radius: 4px;
+            font-size: 15px; font-weight: 700; letter-spacing: 1px;
+            -webkit-print-color-adjust: exact; print-color-adjust: exact;
+        }
+        .total-row.final span:last-child { font-size: 18px; letter-spacing: .5px; }
+
+        /* 備註 */
+        .notes-section { margin-top: 20px; padding: 10px 14px; border-left: 3px solid var(--gold); background: #fbf9f4; font-size: 12px; line-height: 1.75; color: var(--ink-soft); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .notes-title { font-weight: 700; color: var(--ink); letter-spacing: 2px; font-size: 12px; margin-bottom: 2px; }
+        #displayNotes { white-space: pre-wrap; word-break: break-all; }
+
+        /* 簽章區：永遠在頁面最底部，客戶簽名處明顯標示 */
+        .signature-section {
+            margin-top: auto;
+            padding-top: 22px;
+            display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px;
+            break-inside: avoid; page-break-inside: avoid;
+        }
+        .sig-box { border: 1px solid var(--line-strong); border-radius: 6px; padding: 10px 14px 12px; display: flex; flex-direction: column; min-height: 46mm; }
+        .sig-label { font-size: 12px; font-weight: 700; letter-spacing: 2px; color: var(--ink); display: flex; align-items: center; gap: 8px; }
+        .sig-label small { font-weight: 400; letter-spacing: 1px; color: var(--muted); font-size: 10.5px; }
+        .sig-space { flex: 1; min-height: 22mm; }
+        .sig-line { border-top: 1px solid var(--ink); padding-top: 5px; font-size: 10.5px; color: var(--muted); display: flex; justify-content: space-between; }
+        .sig-client { border: 2px solid var(--navy); background: #fbfcfe; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .sig-client .sig-label { color: var(--navy); }
+        .sig-tag { background: var(--navy); color: #fff; font-size: 10.5px; letter-spacing: 1px; border-radius: 3px; padding: 1px 7px; font-weight: 500; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .sig-company { background: #fafafa; color: var(--muted); }
+        .sig-company .sig-label { color: var(--ink-soft); }
+        .sig-note { font-size: 10.5px; color: var(--muted); margin-top: 3px; letter-spacing: .5px; }
+        .doc-foot { margin-top: 10px; text-align: center; font-size: 9.5px; color: var(--muted); letter-spacing: 1px; }
+
+        /* ============ 手機 / 平板 ============ */
+        @media screen and (max-width: 900px) {
+            body { flex-direction: column; overflow: auto; height: auto; }
+            .control-panel { width: 100%; border-right: none; border-bottom: 1px solid var(--line); padding-bottom: 30px; }
+            .preview-container { width: 100%; padding: 12px; display: block; overflow-x: auto; }
+            .a4-page { margin: 0 auto; min-width: 210mm; }
+        }
+
+        /* ============ 列印：固定單頁 A4 ============ */
+        @page { size: A4; margin: 12mm; }
         @media print {
-            body { display: block; background: white; height: auto; overflow: visible; }
-            .control-panel { display: none; }
-            .internal-only { display: none !important; }
-            .preview-container { display: block; padding: 0; background: white; margin: 0; width: 100%; overflow: visible; }
-            .a4-page { width: 100%; box-shadow: none; padding: 0; margin: 0; min-height: 0; min-width: 0; border: none; }
-            @page { margin: 10mm 15mm; }
+            html, body { display: block; background: #fff; height: auto; overflow: visible; }
+            .control-panel, .internal-only, #quoteBar, #hg-case-login { display: none !important; }
+            .preview-container { display: block; padding: 0; margin: 0; background: #fff; overflow: visible; }
+            .a4-page { width: 186mm; min-height: 0; min-width: 0; padding: 0; margin: 0; box-shadow: none; }
+            .doc { break-inside: avoid; overflow: hidden; }
         }
     </style>
 </head>
-<body oncontextmenu="return false;"> 
+<body oncontextmenu="return false;">
 <div class="control-panel">
-        <h2>🔒 宏國/易丞 報價系統</h2>
-        <div style="font-size:12px; color:#888; margin-bottom:10px;">安全模式：已啟用防拷貝保護</div>
+        <div class="cp-head">
+            <div class="cp-brand">
+                <div class="cp-mark">HG</div>
+                <div>
+                    <div class="cp-title">報價系統</div>
+                    <div class="cp-sub">宏國地政士事務所・易丞地政士事務所</div>
+                </div>
+            </div>
+            <div class="cp-secure">🔒 防拷貝保護</div>
+        </div>
 
         <div class="portal-banner internal-only" id="portalBanner">
             <div class="status-line">
                 <div>
-                    <div style="font-size:11px; opacity:.8; letter-spacing:1px;">ERP 單一登入身份</div>
+                    <div style="font-size:11px; opacity:.75; letter-spacing:1px;">ERP 單一登入身份</div>
                     <div class="portal-user" id="portalUserName">未綁定總控制管理</div>
                 </div>
                 <div class="portal-role" id="portalUserRole">單機模式</div>
@@ -300,163 +368,187 @@
             </div>
         </div>
 
-        
-        <div class="section-title">基本資訊</div>
-        <div class="form-group">
-            <label>專案名稱 / 單號</label>
-            <!-- 修改：將預設值清空 -->
-            <input type="text" id="inputSubject" value="" placeholder="請輸入專案名稱" oninput="updatePreview()">
-        </div>
-        <div class="form-group">
-            <label>報價日期</label>
-            <input type="date" id="inputDate" oninput="updatePreview()">
-        </div>
-        <div class="form-group">
-            <label>有效期限</label>
-            <input type="date" id="inputValidDate" oninput="updatePreview()">
-        </div>
-
-        <div class="section-title">我方資訊</div>
-        <div class="form-group">
-            <label>公司地址</label>
-            <input type="text" id="inputCompanyAddress" value="台南市北區文賢路1080巷11號" oninput="updatePreview()">
-        </div>
-        <div class="form-group">
-            <label>聯絡窗口</label>
-            <!-- 修改：將預設值改為 楊翊晟地政士 -->
-            <input type="text" id="inputContact" value="楊翊晟地政士" oninput="updatePreview()">
-        </div>
-        <div class="form-group">
-            <label>聯絡電話</label>
-            <input type="text" id="inputPhone" value="0912-584-498" oninput="updatePreview()">
+        <div class="cp-card">
+            <div class="section-title"><span class="no">01</span>基本資訊</div>
+            <div class="form-group">
+                <label>專案名稱 / 單號</label>
+                <input type="text" id="inputSubject" value="" placeholder="請輸入專案名稱" oninput="updatePreview()">
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>報價日期</label>
+                    <input type="date" id="inputDate" oninput="updatePreview()">
+                </div>
+                <div class="form-group">
+                    <label>有效期限</label>
+                    <input type="date" id="inputValidDate" oninput="updatePreview()">
+                </div>
+            </div>
         </div>
 
-        <div class="section-title">客戶資訊</div>
-        <div class="form-group">
-            <label>客戶名稱</label>
-            <!-- 修改：將預設值清空，方便輸入新客戶 -->
-            <input type="text" id="inputClient" value="" placeholder="請輸入客戶名稱" oninput="updatePreview()">
-        </div>
-        <div class="form-group">
-            <label>客戶地址</label>
-            <input type="text" id="inputClientAddress" placeholder="請輸入客戶地址" oninput="updatePreview()">
-        </div>
-
-        <div class="section-title">項目列表</div>
-        <div id="itemsContainer"></div>
-        <button class="btn btn-green" onclick="addItem()">+ 新增項目</button>
-
-        <div class="section-title">結算與備註</div>
-        <div class="form-group">
-            <label>折扣金額</label>
-            <!-- 修改：預設歸零 -->
-            <input type="number" id="inputDiscount" value="0" oninput="calculateTotal()">
+        <div class="cp-card">
+            <div class="section-title"><span class="no">02</span>客戶資訊</div>
+            <div class="form-group">
+                <label>客戶名稱</label>
+                <input type="text" id="inputClient" value="" placeholder="請輸入客戶名稱" oninput="updatePreview()">
+            </div>
+            <div class="form-group">
+                <label>客戶地址</label>
+                <input type="text" id="inputClientAddress" placeholder="請輸入客戶地址" oninput="updatePreview()">
+            </div>
         </div>
 
-        <div class="form-group internal-only">
-            <label>折扣原因 / 主管核准備註（內部留痕，不列印）</label>
-            <textarea id="inputDiscountReason" rows="3" placeholder="若有折扣，請填寫原因；大幅折扣建議由主管或 CEO 核准。" oninput="updatePreview()"></textarea>
-            <div class="danger-text" id="discountWarning">⚠️ 有折扣時必須填寫折扣原因，避免日後爭議。</div>
+        <div class="cp-card">
+            <div class="section-title"><span class="no">03</span>報價項目</div>
+            <div id="itemsContainer"></div>
+            <button class="btn btn-add" onclick="addItem()">＋ 新增項目</button>
         </div>
 
-
-        <div class="form-group">
-            <label>備註條款</label>
-            <!-- 修改：移除特定金額的說明，改為通用模板 -->
-            <textarea id="inputNotes" rows="6" oninput="updatePreview()">此提案包括下述條件:
+        <div class="cp-card">
+            <div class="section-title"><span class="no">04</span>結算與備註</div>
+            <div class="form-group">
+                <label>折扣金額</label>
+                <input type="number" id="inputDiscount" value="0" oninput="calculateTotal()">
+            </div>
+            <div class="form-group internal-only">
+                <label>折扣原因 / 主管核准備註（內部留痕，不列印）</label>
+                <textarea id="inputDiscountReason" rows="2" placeholder="若有折扣，請填寫原因；大幅折扣建議由主管或 CEO 核准。" oninput="updatePreview()"></textarea>
+                <div class="danger-text" id="discountWarning">⚠️ 有折扣時必須填寫折扣原因，避免日後爭議。</div>
+            </div>
+            <div class="form-group">
+                <label>備註條款</label>
+                <textarea id="inputNotes" rows="5" oninput="updatePreview()">此提案包括下述條件:
 1. 該報價不含政府單位所收取之稅金，由建設公司負擔之費用，並配合建設公司分批交屋時請款。
 2. 匯款資訊：(請在此輸入銀行帳號)</textarea>
+            </div>
         </div>
 
-        <button class="btn" onclick="window.print()">🖨️ 列印 / 下載 PDF</button>
+        <div class="cp-card">
+            <div class="section-title"><span class="no">05</span>我方資訊</div>
+            <div class="form-group">
+                <label>公司地址</label>
+                <input type="text" id="inputCompanyAddress" value="台南市北區文賢路1080巷11號" oninput="updatePreview()">
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>聯絡窗口</label>
+                    <input type="text" id="inputContact" value="楊翊晟地政士" oninput="updatePreview()">
+                </div>
+                <div class="form-group">
+                    <label>聯絡電話</label>
+                    <input type="text" id="inputPhone" value="0912-584-498" oninput="updatePreview()">
+                </div>
+            </div>
+        </div>
 
-        <div class="section-title internal-only">內部留痕 / 報價紀錄</div>
-        <div class="audit-panel internal-only" id="quoteMetaDisplay">
-            <div class="audit-row"><span>報價紀錄</span><strong id="metaQuoteId">尚未儲存</strong></div>
-            <div class="audit-row"><span>建立人</span><strong id="metaCreatedBy">--</strong></div>
-            <div class="audit-row"><span>最後修改</span><strong id="metaUpdatedBy">--</strong></div>
-        </div>
-        <div class="internal-only" style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px;">
-            <button class="btn-small btn-blue" onclick="saveQuoteRecord()">💾 儲存到公司雲端</button>
-            <button class="btn-small btn-ghost" onclick="downloadQuoteJson()">⬇ 下載 JSON</button>
-            <button class="btn-small btn-gray" onclick="loadBlankQuote()">＋ 新報價</button>
-            <button class="btn-small btn-yellow" onclick="renderSavedRecords(true)">↻ 重新整理</button>
-            <button class="btn-small btn-ghost" style="grid-column:1 / -1" onclick="importQuoteJson()">📂 匯入 JSON（帶入之前下載的報價）</button>
-        </div>
-        <input type="file" id="quoteImportFile" accept=".json,application/json" style="display:none" onchange="onQuoteImportFile(this)">
-        <input class="internal-only" id="quoteSearch" type="search" autocomplete="off" placeholder="搜尋專案、客戶、編號、承辦" oninput="drawRecords()" style="width:100%;box-sizing:border-box;margin-top:8px;padding:8px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px">
-        <div class="record-list internal-only" id="savedRecordsList">
-            <div style="padding:10px; color:#888; font-size:12px;">尚無報價紀錄</div>
+        <button class="btn btn-print" onclick="window.print()">🖨️ 列印 / 下載 PDF</button>
+        <div class="fit-hint" id="fitHint"></div>
+
+        <div class="cp-card internal-only">
+            <div class="section-title"><span class="no">06</span>內部留痕 / 報價紀錄</div>
+            <div class="audit-panel" id="quoteMetaDisplay">
+                <div class="audit-row"><span>報價紀錄</span><strong id="metaQuoteId">尚未儲存</strong></div>
+                <div class="audit-row"><span>建立人</span><strong id="metaCreatedBy">--</strong></div>
+                <div class="audit-row"><span>最後修改</span><strong id="metaUpdatedBy">--</strong></div>
+            </div>
+            <div class="btn-grid">
+                <button class="btn-small btn-blue" onclick="saveQuoteRecord()">💾 儲存到公司雲端</button>
+                <button class="btn-small btn-ghost" onclick="downloadQuoteJson()">⬇ 下載 JSON</button>
+                <button class="btn-small btn-gray" onclick="loadBlankQuote()">＋ 新報價</button>
+                <button class="btn-small btn-yellow" onclick="renderSavedRecords(true)">↻ 重新整理</button>
+                <button class="btn-small btn-ghost" style="grid-column:1 / -1" onclick="importQuoteJson()">📂 匯入 JSON（帶入之前下載的報價）</button>
+            </div>
+            <input type="file" id="quoteImportFile" accept=".json,application/json" style="display:none" onchange="onQuoteImportFile(this)">
+            <input id="quoteSearch" type="search" autocomplete="off" placeholder="搜尋專案、客戶、編號、承辦" oninput="drawRecords()">
+            <div class="record-list" id="savedRecordsList">
+                <div style="padding:10px; color:#888; font-size:12px;">尚無報價紀錄</div>
+            </div>
         </div>
 
     </div>
 
     <div class="preview-container">
         <div class="a4-page">
-            
+          <div class="doc" id="quoteDoc">
+
             <div class="header">
                 <div class="logos">
                     <img src="宏國地政封面.jpg" alt="宏國" onerror="this.style.display='none'; document.getElementById('logo-text-hg').style.display='block'">
                     <img src="未命名2.png" alt="易丞" onerror="this.style.display='none'; document.getElementById('logo-text-yc').style.display='block'">
-                    
-                    <div id="logo-text-hg" style="display:none; font-weight:bold; color:#c8102e; font-size:20px;">HG 宏國地政</div>
-                    <div id="logo-text-yc" style="display:none; font-weight:bold; color:#005a87; font-size:20px; margin-left:10px;">易丞地政士事務所</div>
+                    <div id="logo-text-hg" style="display:none; font-weight:bold; color:#b4122b; font-size:20px;">HG 宏國地政</div>
+                    <div id="logo-text-yc" style="display:none; font-weight:bold; color:#16325c; font-size:20px; margin-left:10px;">易丞地政士事務所</div>
                 </div>
                 <div class="company-info">
-                    <h1>宏國地政士事務所 | 易丞地政士事務所</h1>
+                    <h1>宏國地政士事務所｜易丞地政士事務所</h1>
                     <div id="displayCompanyAddress">台南市北區文賢路1080巷11號</div>
-                    <div>TEL: 06-258-2589 | FAX: 06-250-3839</div>
-                    <div>E-MAIL: homegoestate@gmail.com</div>
+                    <div>TEL 06-258-2589　FAX 06-250-3839</div>
+                    <div>homegoestate@gmail.com</div>
                 </div>
             </div>
+            <div class="rule"></div>
 
-            <div class="quote-title">報 價 單 (QUOTATION)</div>
+            <div class="title-row">
+                <div class="quote-title">報價單<small>QUOTATION</small></div>
+                <div class="quote-no">報價編號<strong id="displayQuoteId">—</strong></div>
+            </div>
 
             <div class="info-grid">
-                <div class="client-info">
-                    <div class="info-row"><div class="info-label">客戶名稱：</div><div class="info-value" id="displayClient"></div></div>
-                    <div class="info-row"><div class="info-label">客戶地址：</div><div class="info-value" id="displayClientAddress"></div></div>
-                    <div class="info-row"><div class="info-label">專案名稱：</div><div class="info-value" id="displaySubject"></div></div>
+                <div>
+                    <div class="info-row"><div class="info-label">客戶名稱</div><div class="info-value" id="displayClient"></div></div>
+                    <div class="info-row"><div class="info-label">客戶地址</div><div class="info-value" id="displayClientAddress"></div></div>
+                    <div class="info-row"><div class="info-label">專案名稱</div><div class="info-value" id="displaySubject"></div></div>
                 </div>
-                <div class="meta-info">
-                    <div class="info-row"><div class="info-label">報價日期：</div><div class="info-value" id="displayDate"></div></div>
-                    <div class="info-row"><div class="info-label">有效期限：</div><div class="info-value" id="displayValidDate"></div></div>
-                    <div class="info-row"><div class="info-label">聯絡窗口：</div><div class="info-value"><span id="displayContact"></span> (<span id="displayPhone"></span>)</div></div>
+                <div>
+                    <div class="info-row"><div class="info-label">報價日期</div><div class="info-value" id="displayDate"></div></div>
+                    <div class="info-row"><div class="info-label">有效期限</div><div class="info-value" id="displayValidDate"></div></div>
+                    <div class="info-row"><div class="info-label">聯絡窗口</div><div class="info-value"><span id="displayContact"></span>　<span id="displayPhone"></span></div></div>
                 </div>
             </div>
 
             <table class="quote-table">
                 <thead>
                     <tr>
-                        <th style="width: 45%">項目 / 描述</th>
-                        <th class="text-center" style="width: 10%">數量</th>
-                        <th class="text-right" style="width: 20%">單價</th>
-                        <th class="text-right" style="width: 25%">金額</th>
+                        <th class="c-no">#</th>
+                        <th class="c-desc">項目 / 描述</th>
+                        <th class="c-qty">數量</th>
+                        <th class="c-num">單價</th>
+                        <th class="c-num">金額</th>
                     </tr>
                 </thead>
                 <tbody id="displayItems"></tbody>
             </table>
 
             <div class="totals-section">
-                <div class="total-row"><span>小計 (Subtotal):</span><span id="displaySubtotal">NT$0</span></div>
-                <div class="total-row"><span>稅金 (Tax 0%):</span><span>NT$0</span></div>
-                <div class="total-row" style="color: var(--primary-color);"><span>折扣 (Discount):</span><span id="displayDiscount">-NT$0</span></div>
-                <div class="total-row final"><span>總計 (Total):</span><span id="displayTotal">NT$0</span></div>
+                <div class="total-row"><span>小計 Subtotal</span><span id="displaySubtotal">NT$0</span></div>
+                <div class="total-row"><span>稅金 Tax 0%</span><span>NT$0</span></div>
+                <div class="total-row discount"><span>折扣 Discount</span><span id="displayDiscount">-NT$0</span></div>
+                <div class="total-row final"><span>總計 Total</span><span id="displayTotal">NT$0</span></div>
             </div>
 
             <div class="notes-section">
-                <strong>備註事項：</strong><br>
-                <span id="displayNotes"></span>
+                <div class="notes-title">備註事項</div>
+                <div id="displayNotes"></div>
             </div>
 
             <div class="signature-section">
-                <div class="sig-box">客戶簽署 (Acceptance)<br><br><br></div>
-                <div class="sig-box">公司授權代表 (Authorized)<br><br><br></div>
+                <div class="sig-box sig-client">
+                    <div class="sig-label"><span class="sig-tag">客戶填寫</span>客戶確認簽章 <small>ACCEPTANCE</small></div>
+                    <div class="sig-note">本人已詳閱上述報價內容並同意委託，請於下方簽名或蓋章。</div>
+                    <div class="sig-space"></div>
+                    <div class="sig-line"><span>簽名 / 蓋章</span><span>日期　　　年　　月　　日</span></div>
+                </div>
+                <div class="sig-box sig-company">
+                    <div class="sig-label">本所用印 <small>AUTHORIZED</small></div>
+                    <div class="sig-note">由本事務所蓋章，客戶免填。</div>
+                    <div class="sig-space"></div>
+                    <div class="sig-line"><span>事務所章</span><span></span></div>
+                </div>
             </div>
+            <div class="doc-foot">如對本報價內容有任何疑問，歡迎與聯絡窗口洽詢</div>
 
+          </div>
         </div>
     </div>
-
     <script>
         /* === 安全防護腳本 === */
         document.onkeydown = function(e) {
@@ -684,10 +776,16 @@
                 const div = document.createElement('div');
                 div.className = 'item-row';
                 div.innerHTML = `
-                    <input type="text" placeholder="品項" value="${escapeHTML(item.desc)}" oninput="updateItem(${index}, 'desc', this.value)">
-                    <input type="number" placeholder="數" value="${escapeHTML(item.qty)}" oninput="updateItem(${index}, 'qty', this.value)">
-                    <input type="number" placeholder="價" value="${escapeHTML(item.price)}" oninput="updateItem(${index}, 'price', this.value)">
-                    <button class="btn btn-red" onclick="removeItem(${index})">X</button>
+                    <div class="item-head">
+                        <span class="item-no">${index + 1}</span>
+                        <input type="text" placeholder="品項說明" value="${escapeHTML(item.desc)}" oninput="updateItem(${index}, 'desc', this.value)">
+                        <button class="item-del" title="刪除此項" onclick="removeItem(${index})">✕</button>
+                    </div>
+                    <div class="item-nums">
+                        <label>數量<input type="number" value="${escapeHTML(item.qty)}" oninput="updateItem(${index}, 'qty', this.value)"></label>
+                        <label>單價<input type="number" value="${escapeHTML(item.price)}" oninput="updateItem(${index}, 'price', this.value)"></label>
+                        <div class="item-amt">${formatMoney((Number(item.qty) || 0) * (Number(item.price) || 0))}</div>
+                    </div>
                 `;
                 container.appendChild(div);
             });
@@ -698,7 +796,10 @@
         function removeItem(index) { items.splice(index, 1); renderInputItems(); }
         function updateItem(index, field, value) {
             items[index][field] = (field === 'qty' || field === 'price') ? (parseFloat(value) || 0) : value;
+            const amt = document.querySelectorAll('#itemsContainer .item-amt')[index];
+            if (amt) amt.innerText = formatMoney((Number(items[index].qty) || 0) * (Number(items[index].price) || 0));
             calculateTotal();
+            scheduleFitHint();
             updateMetaDisplay();
         }
 
@@ -718,12 +819,12 @@
             const totals = getTotals();
             const tbody = document.getElementById('displayItems');
             tbody.innerHTML = '';
-            items.forEach(item => {
+            tbody.innerHTML = items.map((item, i) => {
                 const qty = Number(item.qty) || 0;
                 const price = Number(item.price) || 0;
                 const amount = qty * price;
-                tbody.innerHTML += `<tr><td>${escapeHTML(item.desc)}</td><td class="text-center">${escapeHTML(qty)}</td><td class="text-right">${formatMoney(price)}</td><td class="text-right">${formatMoney(amount)}</td></tr>`;
-            });
+                return `<tr><td class="c-no">${i + 1}</td><td class="c-desc">${escapeHTML(item.desc) || '&nbsp;'}</td><td class="c-qty">${escapeHTML(qty)}</td><td class="c-num">${formatMoney(price)}</td><td class="c-num c-amt">${formatMoney(amount)}</td></tr>`;
+            }).join('');
             document.getElementById('displaySubtotal').innerText = formatMoney(totals.subtotal);
             document.getElementById('displayDiscount').innerText = '-' + formatMoney(totals.discount);
             document.getElementById('displayTotal').innerText = formatMoney(totals.total);
@@ -742,7 +843,44 @@
                 if(el && input) el.innerText = input.value;
             });
             calculateTotal();
+            scheduleFitHint();
         }
+
+        /* === 列印：一律擠在同一頁 A4，簽章區固定在頁面最底 === */
+        const MM = 96 / 25.4, PRINT_H = 268 * MM;   // A4 高 297mm − 上下邊界 24mm − 安全餘量
+        function measureDoc() {
+            const doc = document.getElementById('quoteDoc');
+            if (!doc) return 0;
+            const saved = [doc.style.minHeight, doc.style.zoom, doc.style.height];
+            doc.style.minHeight = '0'; doc.style.zoom = ''; doc.style.height = '';
+            const h = doc.scrollHeight;
+            [doc.style.minHeight, doc.style.zoom, doc.style.height] = saved;
+            return h;
+        }
+        function printScale() { const h = measureDoc(); return h > PRINT_H ? Math.floor(PRINT_H / h * 1000) / 1000 : 1; }
+        let fitTimer = 0;
+        function scheduleFitHint() { clearTimeout(fitTimer); fitTimer = setTimeout(updateFitHint, 120); }
+        function updateFitHint() {
+            const el = document.getElementById('fitHint'); if (!el) return;
+            const s = printScale();
+            el.classList.toggle('warn', s < 0.8);
+            el.innerText = s >= 1 ? '✓ 列印為單頁 A4，簽章處在頁面底部'
+                : '內容較多，列印時會自動縮小至 ' + Math.round(s * 100) + '% 以維持單頁' + (s < 0.8 ? '（字會偏小，可精簡備註或合併項目）' : '');
+        }
+        function fitForPrint() {
+            const doc = document.getElementById('quoteDoc'); if (!doc) return;
+            const s = printScale();
+            doc.style.zoom = s < 1 ? String(s) : '';
+            doc.style.minHeight = doc.style.height = (PRINT_H / s) + 'px';   // 縮放後剛好一頁高，簽章區貼齊頁底
+        }
+        function resetAfterPrint() {
+            const doc = document.getElementById('quoteDoc'); if (!doc) return;
+            doc.style.zoom = ''; doc.style.minHeight = ''; doc.style.height = '';
+        }
+        window.addEventListener('beforeprint', fitForPrint);
+        window.addEventListener('afterprint', resetAfterPrint);
+        if (window.matchMedia) { const mq = window.matchMedia('print'); const on = e => e.matches ? fitForPrint() : resetAfterPrint(); mq.addEventListener ? mq.addEventListener('change', on) : mq.addListener(on); }
+        if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => scheduleFitHint());
 
         function collectQuoteData() {
             const totals = getTotals();
@@ -944,6 +1082,8 @@
             const cEl = document.getElementById('metaCreatedBy');
             const uEl = document.getElementById('metaUpdatedBy');
             if (idEl) idEl.innerText = quoteMeta.quoteId || '尚未儲存';
+            const dEl = document.getElementById('displayQuoteId');
+            if (dEl) dEl.innerText = quoteMeta.quoteId || '—';
             if (cEl) cEl.innerText = quoteMeta.createdBy ? `${quoteMeta.createdBy}｜${quoteMeta.createdAt ? new Date(quoteMeta.createdAt).toLocaleString('zh-TW', {hour12:false}) : ''}` : '--';
             if (uEl) uEl.innerText = quoteMeta.updatedBy ? `${quoteMeta.updatedBy}｜v${quoteMeta.version || 1}` : '--';
         }
