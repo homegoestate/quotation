@@ -343,6 +343,118 @@
     </style>
 </head>
 <body oncontextmenu="return false;">
+<!-- ERP_AUTH_FINANCE_V1 -->
+<style>
+html:not([data-finance-open]) body > :not(#financeLock){ display:none!important }
+html body div#financeLock,html.staff-consult-route body div#financeLock{position:fixed;inset:0;z-index:2147483647;background:#f1f5f9;color:#142b40;display:grid!important;place-items:center;padding:22px;font:16px/1.7 system-ui,sans-serif;overflow:auto}
+#financeLock article{max-width:410px;background:white;border:1px solid #d5e1e8;border-radius:18px;padding:30px;box-shadow:0 12px 40px #18314912}
+#financeLock small{color:#426078;font-weight:600}#financeLock h2{font-size:23px;margin:14px 0 8px;font-weight:700}
+#financeLock p{margin:0 0 20px;color:#455a6b}#financeLock a,#financeLock button{display:inline-block;padding:9px 14px;border-radius:8px;line-height:1.5;background:#123854;color:white;text-decoration:none;cursor:pointer;margin:3px;font:inherit}
+#financeLock button{background:#eef3f7;color:#203c51;border:1px solid #cedae3}
+html[data-finance-open] body div#financeLock,html.staff-consult-route[data-finance-open] body div#financeLock,html body #financeLock [hidden]{display:none!important}
+@media print { html:not([data-finance-open]) body {display:none!important} }
+</style>
+<div id="financeLock" role="status" aria-live="polite"><article>
+<small>宏國地政｜易丞地政 · ERP</small>
+<h2 id="financeTitle">正在確認 ERP 登入</h2>
+<p id="financeNote">驗證通過後會自動開啟。請保持網路連線。</p>
+<a href="/mainmanagement/" target="_top">前往 ERP 登入</a><button type="button" id="financeAgain" hidden>重新確認</button>
+<noscript>請啟用 JavaScript 後重新開啟 ERP。</noscript></article></div>
+<script>
+(() => {
+  'use strict';
+  const portalConfig = {"apiKey":"AIzaSyCSOS-36oQ6hTyhtD2vrez3QGvPdvwMOIw","authDomain":"mainmanagement-1f3d2.firebaseapp.com","databaseURL":"https://mainmanagement-1f3d2-default-rtdb.firebaseio.com","projectId":"mainmanagement-1f3d2","appId":"1:916729301354:web:11d81d965c2127b0a17d13"};
+  const sharedConfig = {"apiKey":"AIzaSyCcSH0HQutt6rYcFWjCKOpTSWkBDeinyvw","authDomain":"homego-system.firebaseapp.com","databaseURL":"https://homego-system-default-rtdb.firebaseio.com","projectId":"homego-system","storageBucket":"homego-system.firebasestorage.app","messagingSenderId":"679007509034","appId":"1:679007509034:web:df50010c5ab8cd7f964153"};
+  const roles = {"CEO":"執行長","MANAGER":"主管","SENIOR":"地政士/資深助理","ACCOUNTING":"會計","OPS":"一般助理","STAFF":"一般人員"};
+  const root = document.documentElement;
+  const el = id => document.getElementById(id);
+  const again = el('financeAgain');
+  let allowed = false, stopped = false, launched = false, main, shared, a, b, identity;
+  const current = () => !stopped && !!a && !!b && main.auth().currentUser?.uid === a.uid && shared.auth().currentUser?.uid === b.uid;
+  function stop(title, note) {
+    if (stopped) return;
+    stopped = true; allowed = false;
+    root.removeAttribute('data-finance-open');
+    el('financeTitle').textContent = title || '請先登入 ERP';
+    el('financeNote').textContent = note || '請用公司帳號登入 ERP，再從選單開啟本系統。';
+    again.hidden = false;
+    if (launched) {
+      const lock = el('financeLock');
+      document.body.replaceChildren(lock);
+      document.title = '請重新登入 ERP';
+    }
+  }
+  const failed = () => stop('暫時無法確認登入','請檢查網路後按「重新確認」，或回到 ERP 重新登入。');
+  const disconnected = () => stop('請從 ERP 重新連接子系統','請在 ERP 首頁按「重新連接子系統」，以同一帳號連接後再開啟。');
+  const denied = () => stop('無法開啟系統','請確認目前登入的公司帳號已啟用，並且仍有使用權限。');
+  again.onclick = () => location.reload();
+  const timeout = setTimeout(failed, 25000);
+  function addScript(src) {
+    return new Promise((resolve,reject) => {
+      const tag = document.createElement('script');
+      tag.src = src; tag.onload = resolve; tag.onerror = () => reject(new Error('script'));
+      document.head.appendChild(tag);
+    });
+  }
+  const first = auth => new Promise((resolve,reject) => {
+    const off = auth.onAuthStateChanged(user => { off(); resolve(user); },reject);
+  });
+  async function unlock() {
+    if (location.protocol !== 'https:' && location.hostname !== '127.0.0.1' && location.hostname !== 'localhost') return failed();
+    if (self !== top) {
+      try { if (top.location.origin !== location.origin) return denied(); } catch { return denied(); }
+    }
+    const cdn = 'https://www.gstatic.com/firebasejs/9.22.0/firebase-';
+    await addScript(cdn+'app-compat.js');
+    await Promise.all([addScript(cdn+'auth-compat.js'),addScript(cdn+'database-compat.js')]);
+    main = firebase.initializeApp(portalConfig);
+    shared = firebase.initializeApp(sharedConfig,'hg-shared');
+    [a,b] = await Promise.all([first(main.auth()),first(shared.auth())]);
+    if (!a) return stop();
+    if (!b || !a.email || !b.email || a.email.toLowerCase() !== b.email.toLowerCase()) return disconnected();
+    if (!current()) return stop();
+    const portal = main.database().ref('access/'+a.uid);
+    const module = shared.database().ref('access/'+b.uid);
+    const [p,s] = await Promise.all([portal.get(),module.get()]);
+    const member = p.val(), employee = String(member?.employee||'').trim();
+    if (member?.active !== true || !member.account || !employee || /[.#$\[\]\/]/.test(employee) || s.val()?.active !== true) return denied();
+    const profile = main.database().ref('employees/'+employee);
+    const person = (await profile.get()).val();
+    if (!current() || person?.isActive !== true || (person.name && person.name !== employee)) return denied();
+    const code = person.roleCode || 'STAFF';
+    identity = Object.freeze({name:employee, roleCode:code, role:roles[code]||'同仁', source:'verified-erp', isManager:['MANAGER','CEO'].includes(code), canReview:['CEO','MANAGER','SENIOR'].includes(code)});
+    for (const app of [main,shared]) app.auth().onAuthStateChanged(() => { if (!current()) stop(); },failed);
+    portal.on('value',snap=>{const v=snap.val(); if(v?.active!==true||v.account!==member.account||v.employee!==member.employee) denied();},denied);
+    module.on('value',snap=>{if(snap.val()?.active!==true) denied();},denied);
+    profile.on('value',snap=>{const v=snap.val(); if(v?.isActive!==true||(v.roleCode||'STAFF')!==code||(v.name&&v.name!==employee)) denied();},denied);
+    const ready = await dom;
+    if (!current()) return;
+    const template = el('financeContent');
+    if (!template || !ready) return failed();
+    const scripts = Array.from(template.content.querySelectorAll('script'));
+    for (const tag of scripts) tag.remove();
+    Object.defineProperty(window,'hgFinance',{value:Object.freeze({
+      identity,
+      check(user) { if (!allowed || !current() || user?.uid!==b.uid) throw Error('請回 ERP 重新登入。'); }
+    })});
+    clearTimeout(timeout);
+    launched = allowed = true;
+    template.replaceWith(template.content);
+    root.setAttribute('data-finance-open','');
+    for (const tag of scripts) {
+      if (!current()) return stop();
+      if (tag.hasAttribute('src')) await addScript(tag.src);
+      else {const fresh=document.createElement('script'); fresh.textContent=tag.textContent;document.body.appendChild(fresh);}
+    }
+  }
+  addEventListener('beforeunload',e=>{if(stopped) e.stopImmediatePropagation();},true);
+  addEventListener('pagehide',()=>root.removeAttribute('data-finance-open'));
+  addEventListener('pageshow',e=>{if(e.persisted) location.reload();});
+  const dom = new Promise(resolve=>document.addEventListener('DOMContentLoaded',()=>resolve(true),{once:true}));
+  unlock().catch(failed);
+})();
+</script>
+<template id="financeContent">
 <div class="control-panel">
         <div class="cp-head">
             <div class="cp-brand">
@@ -695,12 +807,12 @@
             const data = event.data || {};
             if (data.type === 'HG_ERP_SESSION' && data.session &&
                 typeof data.session.name === 'string' && data.session.name.length <= 100) {
-                applyPortalSession({ ...data.session, source: 'postMessage' });
+                applyPortalSession(window.hgFinance.identity);
             }
         });
 
         function initPortalBinding() {
-            const s = sessionFromUrl() || sessionFromStorage();
+            const s = window.hgFinance.identity;
             if (s) applyPortalSession(s);
             else updatePortalBanner();
             // 主動通知父層：模組已可接收 Session
@@ -960,6 +1072,7 @@
         async function hgAccess(user) {
             const snap = await hgDb.ref('access/' + user.uid).get(), a = snap.exists() ? snap.val() : null;
             if (!a || a.active !== true) throw new Error('此帳號目前沒有使用權限，請聯絡楊翊晟。');
+            window.hgFinance.check(user);
             hgEmployee = String(a.employee || '').trim();
             if (hgEmployee && (!(erpSession && erpSession.name) || erpSession.source === 'sessionStorage')) applyPortalSession({ name: hgEmployee, source: 'firebase' });
         }
@@ -1007,6 +1120,7 @@
             await hgGate;
             if (!hgAuth.currentUser) { hgGate = hgEnsure().catch(e => { hgGate = null; throw e; }); await hgGate; }
             if (!hgSigned) { hgSigned = true; setTimeout(hgAfterLogin, 0); }
+            window.hgFinance.check(hgAuth.currentUser);
             return hgAuth.currentUser.getIdToken();
         }
         async function hgApi(path, opt = {}) {
@@ -1352,5 +1466,6 @@
 <!-- Application Structure Plan: Split view quotation editor with live preview. Left side controls input, right side displays A4 print preview. -->
 <!-- Visualization & Content Choices: HTML Table for line items, real-time JS calculation for totals. No SVG graphics used. NO Mermaid JS used. -->
 <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+</template>
 </body>
 </html>
