@@ -2,7 +2,7 @@
 <html lang="zh-TW">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>宏國/易丞地政 - 專業報價系統</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -340,6 +340,21 @@
             .a4-page { width: 186mm; min-height: 0; min-width: 0; padding: 0; margin: 0; box-shadow: none; }
             .doc { break-inside: avoid; overflow: hidden; }
         }
+    </style>
+    <style id="hg-mobile-form">
+      @media screen and (max-width:900px) {
+        .control-panel { min-width:0; overflow:visible }
+        .cp-head { flex-wrap:wrap; position:static }
+        .cp-secure { white-space:normal }
+        .form-row > *, .item-nums > *, .control-panel input, .control-panel select, .control-panel textarea { min-width:0; max-width:100% }
+        .control-panel .form-group :is(input,textarea,select), .control-panel .item-row input { font-size:16px }
+        .preview-container { flex:none }
+      }
+      @media screen and (max-width:380px) {
+        .form-row { grid-template-columns:minmax(0,1fr) }
+        .item-nums { padding-left:0; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) }
+        .item-amt { grid-column:1/-1; padding:0 }
+      }
     </style>
 </head>
 <body oncontextmenu="return false;">
