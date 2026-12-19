@@ -470,6 +470,239 @@ html[data-finance-open] body div#financeLock,html.staff-consult-route[data-finan
 })();
 </script>
 <template id="financeContent">
+<script>
+// Included inside the pre-existing, verified ERP template. No alternate login, storage or API key.
+function createCaseFinance(kind) {
+  'use strict';
+  const params = new URLSearchParams(location.search), receipt = kind === 'receipt';
+  const routeKeys = ['case', 'quote', 'receipt', 'side'];
+  const badAlias = [...params.keys()].some(k => !routeKeys.includes(k) && /^_?(?:case|quote|receipt)(?:_?id)?$/i.test(k));
+  if (!badAlias && !routeKeys.some(k => params.has(k))) return Object.freeze({active:false});
+  const docName = receipt ? '收據' : '報價';
+  const validCase = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id);
+  const validDoc = id => typeof id === 'string' &&
+    (receipt ? /^[a-zA-Z0-9-]{10,80}$/ : /^[a-zA-Z0-9-]{4,60}$/).test(id) && !/^TEST-/i.test(id);
+  const clean = s => String(s ?? '').trim();
+  const root = document.documentElement;
+  const isConsult = /^#(?:staffConsult|mapConsult)(?:=|&|$)/i.test(location.hash);
+  if (isConsult) root.classList.remove('staff-consult-route');
+  root.dataset.hgCaseWait = '';
+  root.dataset.hgCaseScope = kind;
+  const style = document.createElement('style');
+  style.textContent = [
+    'html[data-hg-case-wait] body > :not(#hgCaseRoute):not(#financeLock){visibility:hidden!important;pointer-events:none!important}',
+    '#hgCaseRoute{position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(92vw,560px);max-height:88vh;overflow:auto;border:1px solid #cbd5e1;border-radius:18px;padding:clamp(18px,4vw,28px);color:#16354b;background:#fff;box-shadow:0 12px 40px #18314920;font:16px/1.6 system-ui,sans-serif;overflow-wrap:anywhere}',
+    '#hgCaseRoute::backdrop{background:#eff4f7}#hgCaseRoute h2{font-size:21px;font-weight:750;line-height:1.5;margin:0 0 8px}',
+    '#hgCaseRoute p{margin:0 0 16px;color:#435869}#hgCaseRoute[data-step="error"] p{color:#9a3412}',
+    '#hgCaseRoute .hg-files{display:grid;gap:8px;max-height:38vh;overflow:auto;margin:0 0 16px}',
+    '#hgCaseRoute button,#hgCaseRoute select{display:block;box-sizing:border-box;width:100%;min-height:44px;border-radius:8px;border:1px solid #bfd1d9;background:#f8fafc;color:#16354b;padding:10px 12px;cursor:pointer;font:inherit;text-align:left;white-space:normal;overflow-wrap:anywhere}',
+    '#hgCaseRoute select{margin:5px 0 10px}#hgCaseRoute button:hover{background:#e6f2f6}',
+    '#hgCaseRoute button.hg-create{background:#14675f;border-color:#14675f;color:white;text-align:center;font-weight:700}#hgCaseRoute a,#hgCaseContext a{display:inline-block;color:#075985;text-decoration:underline;text-underline-offset:3px}',
+    '#hgCaseRoute a{margin-top:16px}#hgCaseContext{border-radius:9px;padding:11px 13px;background:#eff8f6;border:1px solid #b9ded9;color:#134e4a;font:14px/1.6 system-ui,sans-serif;overflow-wrap:anywhere}#hgCaseContext strong{display:block}',
+    'html[data-hg-case-scope] :is(#quoteSearch,#savedRecordsList,#hglSugg,#hglBtns [data-act="pick"],#hglBtns [data-act="unlink"],#caseInput,button[onclick="importQuoteJson()"],button[onclick="loadBlankQuote()"],button[onclick="renderSavedRecords(true)"],button[onclick="resetCase()"],button[onclick="freeDemo()"],button[onclick="openReceiptHistory()"],button[onclick="freeOpenLedger()"],button[onclick*="caseInput"]){display:none!important}',
+    'html[data-hg-case-scope] #receiptEditor > div:first-child > div:first-of-type{display:block}html[data-hg-case-scope] #receiptEditor button[onclick="saveCase()"]{width:100%}',
+    '@media print{html[data-hg-case-wait] body,#hgCaseRoute,#hgCaseContext{display:none!important}}'
+  ].join('\n');
+  document.head.append(style);
+  const el = (tag, value) => {
+    const node = document.createElement(tag);
+    if (value != null) node.textContent = value;
+    return node;
+  };
+  const dlg = el('dialog'), title = el('h2'), note = el('p'), choices = el('div');
+  const back = el('a', '回案件管理');
+  const overview = '/case/index.html?progress=1';
+  back.href = overview;
+  dlg.id = 'hgCaseRoute';
+  title.tabIndex = -1;
+  title.style.outline = 'none';
+  dlg.setAttribute('aria-labelledby', title.id = 'hgCaseRouteTitle');
+  note.setAttribute('role','status');
+  dlg.addEventListener('cancel', e => e.preventDefault());
+  dlg.append(title, note, choices, back);
+  document.body.append(dlg);
+  dlg.showModal();
+  const status = (step, subject, detail) => {
+    dlg.dataset.step = step;
+    title.textContent = subject;
+    note.textContent = detail;
+    choices.replaceChildren();
+    title.focus({preventScroll:true});
+  };
+  status('checking', '正在核對案件', '核對完成前不會開單或儲存。');
+  let caseId = params.get('case'), docId = params.get(kind), api, check, opening = false, ready = false;
+  const problem = message => { throw Object.assign(new Error(message), {caseRoute:true}); };
+  const invalidLink = () => problem('連結缺少正確的案件或文件編號，請從案件管理重新開啟。');
+  const invalidDoc = () => problem('無法確認唯一、有效且屬於本案的' + docName + '。請回案件管理查核文件與讀取權限。');
+  const label = c => [clean(c['編號']) || '未編號', clean(c['案名']) || clean(c['地址']) || '未填案名'].join('　');
+  const validVersion = v => Number.isSafeInteger(v) && v > 0;
+  const validState = r => r.status === 'draft' ? r.latest_version === 0 : r.status === 'final' && validVersion(r.latest_version);
+  const eq = id => 'eq.' + encodeURIComponent(id);
+  async function read(path) {
+    const rows = await api(path);
+    check();
+    if (!Array.isArray(rows)) problem('讀取結果不完整，請回案件管理重試。');
+    return rows;
+  }
+  async function currentCase() {
+    back.href = overview;
+    if (!validCase(caseId)) invalidLink();
+    const rows = await read('nexus_data?id=eq.1&select=payload');
+    if (rows.length !== 1 || !Array.isArray(rows[0]?.payload)) problem('無法核對案件清單，請確認讀取權限後重試。');
+    // An archived twin is still an ambiguous identity. Do not filter it out first.
+    const matches = rows[0].payload.filter(c => c && clean(c._caseId) === caseId);
+    if (matches.length > 1) problem('這個系統案件編號重複，請先核對案件資料。');
+    if (matches.length !== 1 || matches[0]._caseId !== caseId || matches[0]._archived)
+      problem('案件不存在、已封存或無權讀取，請回案件管理確認。');
+    back.href = overview + '&case=' + encodeURIComponent(caseId);
+    return matches[0];
+  }
+  function checkRow(row, id, expected) {
+    const data = row?.data;
+    if (!validDoc(id) || !validCase(expected) || !validVersion(row?.version) || row.test !== false || !data ||
+        typeof data !== 'object' || Array.isArray(data) || data.archived || data._status === 'archived') invalidDoc();
+    if (receipt) {
+      if (row.receipt_id !== id || row.case_id !== expected || data._receiptId !== id || data.extra?.caseId !== expected ||
+          data.extra?.test || !validState(row) || data._archivedAt) invalidDoc();
+      try { window.validateReceiptDraft(data); } catch { invalidDoc(); }
+    } else {
+      if (row.id !== id || data.meta?.quoteId !== id || data.meta.caseId !== expected ||
+          !Array.isArray(data.items) || data.items.some(i => !i || typeof i !== 'object' || Array.isArray(i))) invalidDoc();
+    }
+    return row;
+  }
+  async function documentRow(id) {
+    if (!validDoc(id)) invalidLink();
+    // Only the legacy receipt-only link can derive its case from the receipt.
+    const query = receipt
+      ? 'case_receipts?receipt_id=' + eq(id) + (caseId ? '&case_id=' + eq(caseId) : '') +
+        '&test=eq.false&select=receipt_id,case_id,status,test,version,latest_version,data,revisions,firm,client,updated_at,updated_by'
+      : 'office_records?kind=eq.quotation&id=' + eq(id) + '&data->meta->>caseId=' + eq(caseId) + '&test=eq.false&select=id,version,test,data';
+    const rows = await read(query + '&limit=2');
+    if (rows.length !== 1) invalidDoc();
+    const row = rows[0];
+    return checkRow(row, id, caseId ?? row?.case_id);
+  }
+  async function list() {
+    const path = receipt
+      ? 'case_receipts?case_id=' + eq(caseId) + '&test=eq.false&status=in.(draft,final)&select=receipt_id,case_id,test,status,latest_version,linked:data->extra->>caseId,receipt_date,side&order=updated_at.desc,receipt_id.asc'
+      : 'office_records?kind=eq.quotation&data->meta->>caseId=' + eq(caseId) + '&test=eq.false&data->>archived=is.null&select=id,test,version,case_id:data->meta->>caseId,quote_id:data->meta->>quoteId,subject:data->>subject&order=updated_at.desc,id.asc';
+    const docs = new Map();
+    for (let offset = 0; ; offset += 100) {
+      const page = await read(path + '&limit=100&offset=' + offset);
+      for (const row of page) {
+        const id = receipt ? row?.receipt_id : row?.id;
+        if (!validDoc(id) || docs.has(id) || row.test !== false || row.case_id !== caseId ||
+            (receipt ? row.linked !== caseId || !validState(row) : row.quote_id !== id || !validVersion(row.version))) invalidDoc();
+        const side = row.side === 'seller' ? '賣方' : row.side === 'buyer' ? '買方' : '其他';
+        const text = receipt ? [row.receipt_date,side,row.status === 'draft' ? '草稿' : '定稿 v' + row.latest_version]
+                             : [row.subject || '未命名報價', 'v' + row.version];
+        docs.set(id, text.filter(Boolean).join('　'));
+      }
+      if (page.length < 100) return docs;
+    }
+  }
+  function showError(error) {
+    status('error', '尚未開啟' + docName, error?.caseRoute ? error.message : '連線或權限核對失敗，請回案件管理重新開啟。');
+  }
+  function allowEditor(c) {
+    check();
+    const badge = el('section'), link = el('a', '查看本案文件或新增' + docName);
+    link.href = location.pathname + '?case=' + encodeURIComponent(caseId);
+    badge.id = 'hgCaseContext';
+    badge.append(el('strong', '案件管理　' + label(c)), link, '　', back);
+    if (receipt) {
+      document.getElementById('receiptSide').disabled = true;
+      badge.append(el('div', '買賣方不同時，請分開新增收據。'));
+    }
+    document.getElementById(receipt ? 'hgCaseLink' : 'portalBanner').after(badge);
+    ready = true;
+    dlg.close();
+    dlg.remove();
+    delete root.dataset.hgCaseWait;
+  }
+  async function start(options) {
+    api = options.api;
+    check = options.check;
+    async function open(id, side, knownRow) {
+      if (opening) return;
+      opening = true;
+      status('checking', '正在核對' + docName, '核對完成前不會開單或儲存。');
+      try {
+        const c = await currentCase();
+        if (id) {
+          const row = knownRow || await documentRow(id);
+          if (!options.existing(row)) problem('未取代目前的內容，請回案件管理重新開啟。');
+        } else if (!options.create(c, side)) {
+          problem('未新增' + docName + '，請回案件管理重新開啟。');
+        }
+        docId = id;
+        allowEditor(c);
+      } catch (e) { showError(e); }
+    }
+    try {
+      if (!['CEO','MANAGER','SENIOR','ACCOUNTING','OPS'].includes(window.hgFinance?.identity?.roleCode)){
+        back.href = location.pathname;
+        back.textContent = '回到'+docName+'系統';
+        return status('error', '目前職位未開放案件管理', '可從下方回到'+docName+'系統使用原有功能。');
+      }
+      if (badAlias || isConsult || routeKeys.some(k => params.getAll(k).length > 1) || params.has(receipt ? 'quote' : 'receipt') ||
+          (params.has(kind) && !validDoc(docId)) || (params.has('side') && (!receipt || docId || !['buyer','seller','other'].includes(params.get('side')))))
+        invalidLink();
+      if (receipt && docId && !params.has('case')) {
+        const row = await documentRow(docId);
+        caseId = row.case_id;
+        return open(docId, null, row);
+      }
+      if (!validCase(caseId)) invalidLink();
+      if (docId) return open(docId);
+      const c = await currentCase(), docs = await list();
+      status('choose', label(c), docs.size ? '請選擇已連結的' + docName + '，或新增一張。' : '目前沒有可開啟的同案' + docName + '。');
+      if (docs.size) {
+        const files = el('div');
+        files.className = 'hg-files';
+        for (const [id, text] of docs) {
+          const button = el('button', text);
+          const number = el('small', id);
+          number.style.cssText = 'display:block;font-size:13px;line-height:1.6;color:#526979';
+          button.append(number);
+          button.type = 'button';
+          button.dataset.doc = id;
+          button.onclick = () => open(id);
+          files.append(button);
+        }
+        choices.append(files);
+      }
+      let side;
+      if (receipt) {
+        side = el('select');
+        side.id = 'hgCaseSide';
+        const caption = el('label', '新增收據時要帶入哪一方？');
+        caption.htmlFor = side.id;
+        for (const [value, text] of [['other','只帶標的，抬頭自行填寫'],['buyer','買方及代辦費套組'],['seller','賣方及代辦費套組']]) {
+          const opt = el('option', text);
+          opt.value = value;
+          side.append(opt);
+        }
+        side.value = params.get('side') || 'other';
+        choices.append(caption, side);
+      }
+      const create = el('button', '新增' + docName);
+      create.className = 'hg-create';
+      create.type = 'button';
+      create.onclick = () => open(null, side?.value);
+      choices.append(create);
+    } catch (e) { showError(e); }
+  }
+  async function beforeWrite(linked, id) {
+    if (!ready || linked !== caseId || !validDoc(id) || (docId && docId !== id)) invalidDoc();
+    return currentCase();
+  }
+  return Object.freeze({active:true, start, currentCase, beforeWrite, checkRow, documentRow, get id(){return caseId;}});
+}
+
+const hgCaseFinance = createCaseFinance("quote");
+</script>
 <div class="control-panel">
         <div class="cp-head">
             <div class="cp-brand">
@@ -1160,6 +1393,10 @@ html[data-finance-open] body div#financeLock,html.staff-consult-route[data-finan
         const quoteDirty = () => quoteSignature() !== quoteSaved;
         const confirmQuoteReplace = () => !quoteDirty() || confirm('目前這張報價還有修改沒存到公司雲端。確定不存，直接換掉嗎？');
         async function quotePut(record, base) {
+            if (hgCaseFinance.active) {
+                await hgCaseFinance.beforeWrite(record.meta.caseId, record.meta.quoteId);
+                if (base > 0) await hgCaseFinance.documentRow(record.meta.quoteId);
+            }
             const by = String(getCurrentOperator().name || '').slice(0, 60), id = record.meta.quoteId;
             let out;
             try { out = await hgApi('office_records?on_conflict=kind,id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' }, body: JSON.stringify([{ kind: 'quotation', id, test: false, data: record, base_version: base, created_by: by, updated_by: by }]) }); }
@@ -1240,6 +1477,7 @@ html[data-finance-open] body div#financeLock,html.staff-consult-route[data-finan
                     </div>`).join('');
         }
         async function renderSavedRecords(login) {
+            if (hgCaseFinance.active) return;
             if (!hgSigned && !login) return drawRecords();
             try {
                 await hgToken();
@@ -1389,7 +1627,7 @@ html[data-finance-open] body div#financeLock,html.staff-consult-route[data-finan
         });
         window.addEventListener('beforeunload', e => { if (quoteDirty() || quoteBusy) { e.preventDefault(); e.returnValue = ''; } });
         ['inputSubject', 'inputClient', 'inputClientAddress', 'inputDiscountReason', 'inputNotes', 'quoteSearch'].forEach(id => { const el = hgEl(id); if (el) el.autocomplete = 'off'; });
-        function hgAfterLogin() { renderSavedRecords(); scanLegacyQuotes(); }
+        function hgAfterLogin() { if (hgCaseFinance.active) return; renderSavedRecords(); scanLegacyQuotes(); }
         async function hgSilent() {
             try { await hgInit(); const u = await hgFirstUser(); if (!u) return; await hgAccess(u); await hgToken(); } catch (e) {}
         }
@@ -1475,7 +1713,25 @@ html[data-finance-open] body div#financeLock,html.staff-consult-route[data-finan
         quoteSaved = quoteSignature();
         renderSavedRecords();
         updateMetaDisplay();
-        hgSilent();
+        if (!hgCaseFinance.active) hgSilent();
+        else hgCaseFinance.start({
+            api: hgApi, check: () => window.hgFinance.check(hgAuth?.currentUser),
+            existing(row) {
+                if (!confirmQuoteReplace()) return false;
+                fillQuote(row.data); quoteBase = row.version; quoteSaved = quoteSignature();
+                drawQuoteBar(); return true;
+            },
+            create(c) {
+                if (!confirmQuoteReplace()) return false;
+                const text = v => String(v ?? "").trim();
+                const caseName = text(c["案名"]) || text(c["地址"]);
+                const meta = { ...createEmptyQuoteMeta(), caseId:c._caseId, caseNo:text(c["編號"]), caseName };
+                fillQuote({meta,subject:caseName,quoteDate:hgEl("inputDate").value,validDate:hgEl("inputValidDate").value,
+                    companyAddress:hgEl("inputCompanyAddress").defaultValue,phone:hgEl("inputPhone").defaultValue,
+                    notes:hgEl("inputNotes").defaultValue,contact:hgEl("inputContact").value});
+                quoteBase = 0; quoteSaved = ""; drawQuoteBar(); return true;
+            }
+        });
     </script>
 <!-- Chosen Palette: Existing Red/Blue Professional -->
 <!-- Application Structure Plan: Split view quotation editor with live preview. Left side controls input, right side displays A4 print preview. -->
