@@ -475,7 +475,7 @@ html[data-finance-open] body div#financeLock,html.staff-consult-route[data-finan
 function createCaseFinance(kind) {
   'use strict';
   const params = new URLSearchParams(location.search), receipt = kind === 'receipt';
-  const routeKeys = ['case', 'quote', 'receipt', 'side'];
+  const routeKeys = ['case', 'quote', 'receipt', 'side', 'carry'];
   const badAlias = [...params.keys()].some(k => !routeKeys.includes(k) && /^_?(?:case|quote|receipt)(?:_?id)?$/i.test(k));
   if (!badAlias && !routeKeys.some(k => params.has(k))) return Object.freeze({active:false});
   const docName = receipt ? '收據' : '報價';
@@ -501,6 +501,9 @@ function createCaseFinance(kind) {
     '#hgCaseRoute a{margin-top:16px}#hgCaseContext{border-radius:9px;padding:11px 13px;background:#eff8f6;border:1px solid #b9ded9;color:#134e4a;font:14px/1.6 system-ui,sans-serif;overflow-wrap:anywhere}#hgCaseContext strong{display:block}',
     'html[data-hg-case-scope] :is(#quoteSearch,#savedRecordsList,#hglSugg,#hglBtns [data-act="pick"],#hglBtns [data-act="unlink"],#caseInput,button[onclick="importQuoteJson()"],button[onclick="loadBlankQuote()"],button[onclick="renderSavedRecords(true)"],button[onclick="resetCase()"],button[onclick="freeDemo()"],button[onclick="openReceiptHistory()"],button[onclick="freeOpenLedger()"],button[onclick*="caseInput"]){display:none!important}',
     'html[data-hg-case-scope] #receiptEditor > div:first-child > div:first-of-type{display:block}html[data-hg-case-scope] #receiptEditor button[onclick="saveCase()"]{width:100%}',
+    '#hgCaseRoute p{white-space:pre-line}#hgCaseRoute :is(.hg-carry-files,.hg-carry-lines){display:grid;gap:8px;margin:0 0 12px;max-height:34vh;overflow:auto;overscroll-behavior:contain}#hgCaseRoute .hg-carry-files small{display:block;color:#51657b;font-size:13px}',
+    '#hgCaseRoute .hg-carry-lines>div{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:3px 12px;border-bottom:1px solid #e2e8f0;padding:7px 2px}#hgCaseRoute .hg-carry-lines span{flex:1 1 135px}#hgCaseRoute .hg-carry-lines select{width:auto;max-width:100%;margin:0}#hgCaseRoute .hg-carry-lines small{color:#09695e}',
+    '#hgCaseRoute :is(#hgCarryStart,#hgCarryApply,#hgCarryCancel){margin-top:10px;text-align:center;font-weight:700}#hgCaseRoute #hgCarryStart{color:#14675f;border:1px solid #14675f}#hgCaseRoute #hgCarryApply{background:#14675f;color:white}#hgCaseRoute #hgCarryApply:disabled{opacity:.55}#hgCaseRoute .hg-carry-check,#hgCaseRoute [role=alert]{display:block;color:#9a3412;margin-top:8px}#hgCaseRoute .hg-carry-check input{width:18px;height:18px;vertical-align:middle}#hgCaseRoute label[for=hgCarrySide]{display:block;margin-top:8px}#hgCarryLink{font-weight:700;padding:4px 0}#hgCarryOrigin{border-top:1px solid #b9ded9;margin-top:6px;padding-top:5px}',
     '@media print{html[data-hg-case-wait] body,#hgCaseRoute,#hgCaseContext{display:none!important}}'
   ].join('\n');
   document.head.append(style);
@@ -583,10 +586,226 @@ function createCaseFinance(kind) {
     const row = rows[0];
     return checkRow(row, id, caseId ?? row?.case_id);
   }
-  async function list() {
+  // A transfer can only create a fresh document in the case chooser.
+  const sourceName = receipt ? '報價' : '收據', sourceKind = receipt ? 'quote' : 'receipt';
+  const validSourceId = id => typeof id === 'string' && !/^TEST-/i.test(id) &&
+    (receipt ? /^[a-zA-Z0-9-]{4,60}$/ : /^[a-zA-Z0-9-]{10,80}$/).test(id);
+  const twd = n => 'NT$' + n.toLocaleString('zh-TW'), taxTag = '【代繳規費】';
+  const badSource = () => problem('來源已變更或明細不完整，請重新選擇並核對。');
+  const amount = value => {
+    if (typeof value !== 'number' && !(typeof value === 'string' && /^-?\d+$/.test(value))) badSource();
+    const n = Number(value);
+    if (!Number.isSafeInteger(n) || Math.abs(n) > 1e10) badSource();
+    return n;
+  };
+  function transferData(row,id) {
+    const d = row?.data;
+    if (!validSourceId(id) || row.test !== false || !validVersion(row.version) || !d ||
+        d.archived || d._archivedAt || d._archived || d.test || d.extra?.test || d.meta?.test ||
+        d.void || d.voided || (d._status != null && d._status !== 'active') ||
+        ['void','archived','cancelled','canceled','voided'].includes(d.status)) badSource();
+    if (receipt) {
+      if (row.kind !== 'quotation' || d.meta?.quoteId !== id || d.meta?.caseId !== caseId ||
+          d.meta.archived || !Array.isArray(d.items) || d.items.length > 500) badSource();
+    } else if (row.case_id !== caseId || d._receiptId !== id || d.extra?.caseId !== caseId ||
+        !validState(row) || !Array.isArray(d.serviceItems) || !Array.isArray(d.taxItems) ||
+        d.serviceItems.length > 500 || d.taxItems.length > 500 ||
+        !['individual','company'].includes(d.clientType) || !['hongguo','yicheng'].includes(d.firm)) badSource();
+    const rows = [], discount = amount((receipt ? d.discount : d.discountAmount) ?? 0);
+    if (discount < 0) badSource();
+    const taxes = receipt ? new Set(window.ReceiptCatalog.export().tax) : null;
+    const add = (item, isTax) => {
+      const text = receipt ? item?.desc : item?.name;
+      if (typeof text !== 'string') badSource();
+      const name = text.trim(), price = amount(item.price === '' ? 0 : item.price);
+      const qty = receipt ? item.qty : 1;
+      if (typeof qty !== 'number' && !(typeof qty === 'string' && /^\d+(\.\d+)?$/.test(qty))) badSource();
+      if (!Number.isFinite(Number(qty)) || Number(qty) < 0) badSource();
+      const value = amount(Number(qty) * price);
+      if (!name && !value && !price) return;
+      if (!name || /[\r\n]/.test(name)) badSource();
+      const tagged = receipt && name.startsWith(taxTag);
+      const plain = tagged ? name.slice(taxTag.length).trim() : name;
+      if (!plain) badSource();
+      const label = receipt && Number(qty) !== 1 ? plain + '（' + Number(qty) + ' × ' + price + '）' : plain;
+      rows.push({name:label, price:value, tax:!!(isTax || tagged || taxes?.has(plain))});
+    };
+    if (receipt) d.items.forEach(item => add(item, false));
+    else {
+      d.serviceItems.forEach(item => add(item, false));
+      d.taxItems.forEach(item => add(item, true));
+    }
+    if (!rows.length) badSource();
+    const subtotal = rows.reduce((sum,i) => sum + i.price,0), total = subtotal - discount;
+    if (!Number.isSafeInteger(total) || (receipt &&
+      ((d.total != null && Number(d.total) !== total) || (d.subtotal != null && Number(d.subtotal) !== subtotal)))) badSource();
+    const subject = receipt ? d.subject : d.target;
+    if ((subject != null && typeof subject !== 'string') || (d.client != null && typeof d.client !== 'string')) badSource();
+    const stamp = {kind:sourceKind,id,version:row.version,total,caseId};
+    const date = receipt ? d.quoteDate : d.date;
+    const state = receipt ? '報價' : row.status === 'draft' ? '收據草稿' : '收據定稿 v' + row.latest_version;
+    const side = receipt ? '' : ({buyer:'買方',seller:'賣方',other:'其他'})[row.side] || '';
+    return {stamp, rows, discount, subject:clean(subject).replace(/[\r\n]+/g,' '), client:clean(d.client),
+      label:[state, side, clean(date), clean(d.client) || '未填抬頭'].filter(Boolean).join(' · ')};
+  }
+  async function sourceDocuments(id) {
+    if (id != null && !validSourceId(id)) badSource();
+    const route = receipt
+      ? 'office_records?kind=eq.quotation&data->meta->>caseId=' + eq(caseId) +
+        '&test=eq.false&data->>archived=is.null&select=id,kind,version,test,data&order=updated_at.desc,id.asc'
+      : 'case_receipts?case_id=' + eq(caseId) +
+        '&test=eq.false&status=in.(draft,final)&select=receipt_id,case_id,side,version,test,status,latest_version,data&order=updated_at.desc,receipt_id.asc';
+    const list = new Map(), seen = new Set();
+    for (let offset = 0; ; offset += 50) {
+      const page = await read(route + (id == null ? '&limit=50&offset=' + offset :
+        (receipt ? '&id=' : '&receipt_id=') + eq(id) + '&limit=2'));
+      if (id != null && page.length !== 1) badSource();
+      for (const row of page) {
+        const key = receipt ? row?.id : row?.receipt_id;
+        if (seen.has(key)) { list.delete(key); continue; }
+        seen.add(key);
+        try { list.set(key, transferData(row,key)); } catch (e) { if (!e.caseRoute) throw e; }
+      }
+      if (id != null || page.length < 50) break;
+    }
+    if (id != null && !list.has(id)) badSource();
+    return list;
+  }
+  function action(text, id, fn) {
+    const button = el('button', text);
+    button.type = 'button';
+    button.id = id;
+    button.onclick = fn;
+    return button;
+  }
+  let editor, originStamp;
+  function showTransfer(badge) {
+    const link = el('a', '從這張' + docName + '新增' + sourceName + ' ↗');
+    link.id = 'hgCarryLink';
+    const path = (receipt ? '/quotation/' : '/receipts/') + '?case=' + encodeURIComponent(caseId);
+    link.href = path;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.onclick = event => {
+      const id = editor.savedId();
+      if (!validDoc(id) || editor.dirty()) {
+        event.preventDefault();
+        alert('請先儲存這張' + docName + '的變更，再帶入新' + sourceName + '。');
+        return;
+      }
+      link.href = path + '&carry=' + encodeURIComponent(id);
+    };
+    badge.prepend(link, el('br'));
+    const stamp = originStamp || editor.origin();
+    if (stamp && stamp.caseId === caseId && stamp.kind === sourceKind &&
+        validSourceId(stamp.id) && validVersion(stamp.version) && Number.isSafeInteger(stamp.total)) {
+      const from = el('div','來源' + sourceName + ' ' + stamp.id + ' · v' + stamp.version + '｜帶入時合計 ' + twd(stamp.total));
+      from.id = 'hgCarryOrigin';
+      badge.append(from);
+    }
+  }
+  function addTransfer(c, open, used) {
+    const original = [...choices.childNodes], originalNote = note.textContent;
+    const restore = () => {
+      status('choose', label(c), originalNote);
+      choices.append(...original, start);
+      dlg.scrollTop = 0;
+    };
+    const backBtn = () => action('返回本案文件', 'hgCarryCancel', restore);
+    const preview = data => {
+      const {stamp, rows, discount} = data;
+      const repeated = used.has(stamp.id);
+      status('preview', '核對' + sourceName + '明細', label(c) + '\n' + data.label + '\n' + stamp.id + ' · v' + stamp.version);
+      dlg.scrollTop = 0;
+      const body = el('div');
+      body.className = 'hg-carry-lines';
+      const controls = [];
+      for (const [i,item] of rows.entries()) {
+        const line = el('div');
+        line.append(el('span',item.name), el('b',twd(item.price)));
+        if (receipt) {
+          const field = el('select');
+          field.setAttribute('aria-label','第 ' + (i+1) + ' 項費用分類');
+          field.add(new Option('代辦費','service'));
+          field.add(new Option('代繳規費','tax'));
+          field.value = item.tax ? 'tax' : 'service';
+          controls.push(field);
+          line.append(field);
+        } else if (item.tax) line.prepend(el('small','規費'));
+        body.append(line);
+      }
+      choices.append(body, el('strong',(discount ? '折扣 ' + twd(discount) + '　' : '') + '帶入合計 ' + twd(stamp.total)));
+      const hint = receipt ? '請核對代辦費、規費分類及抬頭。只開新草稿，實收另行確認。'
+        : '只帶抬頭、標的、代辦費、規費與折扣。找補、預收、扣繳及收款紀錄不帶入。' + (discount ? ' 請另填折扣原因。' : '');
+      choices.append(el('div',hint));
+      let party;
+      if (receipt) {
+        party = el('select');
+        party.id = 'hgCarrySide';
+        const caption = el('label','新收據抬頭');
+        caption.htmlFor = party.id;
+        party.add(new Option('沿用報價抬頭' + (data.client ? ' · ' + data.client : '（待填）'), 'other'));
+        party.add(new Option('用本案買方抬頭', 'buyer'));
+        party.add(new Option('用本案賣方抬頭', 'seller'));
+        choices.append(caption,party);
+      }
+      let confirmAgain;
+      if (repeated) {
+        const warning = el('label', ' 本案已有從這張' + sourceName + '帶入的' + docName + '，我已核對需要另開一張。');
+        confirmAgain = el('input');
+        confirmAgain.type = 'checkbox';
+        warning.className = 'hg-carry-check';
+        warning.prepend(confirmAgain);
+        choices.append(warning);
+      }
+      const warning = el('div');
+      warning.setAttribute('role','alert');
+      const apply = action('帶入並新增' + docName, 'hgCarryApply', () => {
+        if (confirmAgain && !confirmAgain.checked) return;
+        const selected = rows.map((item,i) => receipt ? {...item, tax:controls[i].value==='tax'} : item);
+        const services = selected.reduce((sum,item)=>sum+(item.tax ? 0 : item.price),0);
+        if (receipt && (services < discount || services-discount > 1e10)) {
+          warning.textContent = '請核對分類及折扣，代辦費扣折扣後須介於 0 至 100 億元。';
+          return;
+        }
+        open(null, party?.value, null, {data, selected, repeated});
+      });
+      apply.className = 'hg-carry-go';
+      if (repeated) {
+        apply.disabled = true;
+        confirmAgain.onchange = () => { apply.disabled = !confirmAgain.checked; };
+      }
+      choices.append(warning,apply,backBtn());
+    };
+    const load = async id => {
+      status('checking', '核對本案' + sourceName, '只讀取已儲存的本案資料。');
+      try {
+        const docs = await sourceDocuments(id);
+        if (id != null) return preview(docs.get(id));
+        status('sources', '選擇要帶入的' + sourceName, docs.size ? label(c) :
+          '沒有可帶入的同案' + sourceName + '，可返回新增空白' + docName + '。');
+        const files = el('div');
+        files.className = 'hg-carry-files';
+        for (const [key, data] of docs) {
+          const button = action(data.label + ' ｜ ' + twd(data.stamp.total), 'hgCarry-' + key, () => preview(data));
+          button.dataset.carry = key;
+          button.append(el('small', key + ' · v' + data.stamp.version + (used.has(key) ? ' · 已帶入過' : '')));
+          files.append(button);
+        }
+        choices.append(files,backBtn());
+      } catch (e) {
+        status('sources', '尚未帶入' + sourceName, e.caseRoute ? e.message : '無法核對來源或讀取權限，可返回本案文件。');
+        choices.append(backBtn());
+      }
+    };
+    const start = action('從本案' + sourceName + '帶入明細', 'hgCarryStart', () => load(null));
+    choices.append(start);
+    if (params.has('carry')) load(params.get('carry'));
+  }
+  async function list(used = new Set(), originMap = new Map()) {
     const path = receipt
-      ? 'case_receipts?case_id=' + eq(caseId) + '&test=eq.false&status=in.(draft,final)&select=receipt_id,case_id,test,status,latest_version,linked:data->extra->>caseId,receipt_date,side&order=updated_at.desc,receipt_id.asc'
-      : 'office_records?kind=eq.quotation&data->meta->>caseId=' + eq(caseId) + '&test=eq.false&data->>archived=is.null&select=id,test,version,case_id:data->meta->>caseId,quote_id:data->meta->>quoteId,subject:data->>subject&order=updated_at.desc,id.asc';
+      ? 'case_receipts?case_id=' + eq(caseId) + '&test=eq.false&status=in.(draft,final)&select=receipt_id,case_id,test,status,latest_version,linked:data->extra->>caseId,source:data->extra->financeSource->>id,receipt_date,side&order=updated_at.desc,receipt_id.asc'
+      : 'office_records?kind=eq.quotation&data->meta->>caseId=' + eq(caseId) + '&test=eq.false&data->>archived=is.null&select=id,test,version,case_id:data->meta->>caseId,quote_id:data->meta->>quoteId,source:data->meta->financeSource->>id,subject:data->>subject&order=updated_at.desc,id.asc';
     const docs = new Map();
     for (let offset = 0; ; offset += 100) {
       const page = await read(path + '&limit=100&offset=' + offset);
@@ -597,6 +816,7 @@ function createCaseFinance(kind) {
         const side = row.side === 'seller' ? '賣方' : row.side === 'buyer' ? '買方' : '其他';
         const text = receipt ? [row.receipt_date,side,row.status === 'draft' ? '草稿' : '定稿 v' + row.latest_version]
                              : [row.subject || '未命名報價', 'v' + row.version];
+        if (validSourceId(row.source)) { used.add(row.source); originMap.set(id,row.source); }
         docs.set(id, text.filter(Boolean).join('　'));
       }
       if (page.length < 100) return docs;
@@ -615,6 +835,7 @@ function createCaseFinance(kind) {
       document.getElementById('receiptSide').disabled = true;
       badge.append(el('div', '買賣方不同時，請分開新增收據。'));
     }
+    showTransfer(badge);
     document.getElementById(receipt ? 'hgCaseLink' : 'portalBanner').after(badge);
     ready = true;
     dlg.close();
@@ -623,17 +844,27 @@ function createCaseFinance(kind) {
   }
   async function start(options) {
     api = options.api;
+    editor = options;
     check = options.check;
-    async function open(id, side, knownRow) {
+    async function open(id, side, knownRow, transfer) {
       if (opening) return;
       opening = true;
       status('checking', '正在核對' + docName, '核對完成前不會開單或儲存。');
       try {
         const c = await currentCase();
+        if (transfer) {
+          const {data,repeated} = transfer, source = data.stamp.id, used = new Set();
+          allowedCopies = new Map();
+          await list(used, allowedCopies);
+          if (!repeated && used.has(source)) problem('已有同仁帶入過這張單據，請重新開啟並核對。');
+          const latest = (await sourceDocuments(source)).get(source);
+          if (JSON.stringify(latest) !== JSON.stringify(data)) badSource();
+          originStamp = data.stamp;
+        }
         if (id) {
           const row = knownRow || await documentRow(id);
           if (!options.existing(row)) problem('未取代目前的內容，請回案件管理重新開啟。');
-        } else if (!options.create(c, side)) {
+        } else if (!options.create(c, side, transfer)) {
           problem('未新增' + docName + '，請回案件管理重新開啟。');
         }
         docId = id;
@@ -647,6 +878,7 @@ function createCaseFinance(kind) {
         return status('error', '目前職位未開放案件管理', '可從下方回到'+docName+'系統使用原有功能。');
       }
       if (badAlias || isConsult || routeKeys.some(k => params.getAll(k).length > 1) || params.has(receipt ? 'quote' : 'receipt') ||
+          (params.has('carry') && (!validSourceId(params.get('carry')) || params.has(kind) || params.has('side'))) ||
           (params.has(kind) && !validDoc(docId)) || (params.has('side') && (!receipt || docId || !['buyer','seller','other'].includes(params.get('side')))))
         invalidLink();
       if (receipt && docId && !params.has('case')) {
@@ -656,7 +888,7 @@ function createCaseFinance(kind) {
       }
       if (!validCase(caseId)) invalidLink();
       if (docId) return open(docId);
-      const c = await currentCase(), docs = await list();
+      const c = await currentCase(), used = new Set(), docs = await list(used);
       status('choose', label(c), docs.size ? '請選擇已連結的' + docName + '，或新增一張。' : '目前沒有可開啟的同案' + docName + '。');
       if (docs.size) {
         const files = el('div');
@@ -692,10 +924,23 @@ function createCaseFinance(kind) {
       create.type = 'button';
       create.onclick = () => open(null, side?.value);
       choices.append(create);
+      addTransfer(c, open, used);
     } catch (e) { showError(e); }
   }
+  let allowedCopies;
   async function beforeWrite(linked, id) {
     if (!ready || linked !== caseId || !validDoc(id) || (docId && docId !== id)) invalidDoc();
+    if (originStamp && !editor.savedId()) {
+      const copies = new Map();
+      await list(new Set(), copies);
+      for (const [other, source] of copies) {
+        if (other !== id && source === originStamp.id && allowedCopies.get(other) !== source) {
+          problem('本案已從同一來源新增單據，未重複存檔。請重新開啟本案核對。');
+        }
+      }
+      const source = (await sourceDocuments(originStamp.id)).get(originStamp.id);
+      if (JSON.stringify(source.stamp) !== JSON.stringify(originStamp)) badSource();
+    }
     return currentCase();
   }
   return Object.freeze({active:true, start, currentCase, beforeWrite, checkRow, documentRow, get id(){return caseId;}});
@@ -1721,12 +1966,19 @@ const hgCaseFinance = createCaseFinance("quote");
                 fillQuote(row.data); quoteBase = row.version; quoteSaved = quoteSignature();
                 drawQuoteBar(); return true;
             },
-            create(c) {
+            savedId: () => quoteMeta.quoteId,
+            dirty: quoteDirty,
+            origin: () => quoteMeta.financeSource,
+            create(c, side, transfer) {
                 if (!confirmQuoteReplace()) return false;
                 const text = v => String(v ?? "").trim();
                 const caseName = text(c["案名"]) || text(c["地址"]);
                 const meta = { ...createEmptyQuoteMeta(), caseId:c._caseId, caseNo:text(c["編號"]), caseName };
-                fillQuote({meta,subject:caseName,quoteDate:hgEl("inputDate").value,validDate:hgEl("inputValidDate").value,
+                const from = transfer?.data;
+                if (from) meta.financeSource = from.stamp;
+                fillQuote({meta,subject:from?.subject || caseName,client:from?.client,
+                    items:transfer?.selected.map(i => ({desc:(i.tax ? '【代繳規費】' : '') + i.name, qty:1, price:i.price})),
+                    discount:from?.discount,quoteDate:hgEl("inputDate").value,validDate:hgEl("inputValidDate").value,
                     companyAddress:hgEl("inputCompanyAddress").defaultValue,phone:hgEl("inputPhone").defaultValue,
                     notes:hgEl("inputNotes").defaultValue,contact:hgEl("inputContact").value});
                 quoteBase = 0; quoteSaved = ""; drawQuoteBar(); return true;
