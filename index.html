@@ -2,6 +2,7 @@
 <html lang="zh-TW">
 <head>
     <meta charset="UTF-8">
+    <meta name="robots" content="noindex, nofollow">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>宏國/易丞地政 - 專業報價系統</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1740,9 +1741,9 @@ const hgCaseFinance = createCaseFinance("quote");
                             <div class="record-title">${escapeHTML(r.subject || r.client || r.id)}</div>
                             <div class="record-meta">${escapeHTML(r.id)}｜${escapeHTML(r.by || '--')}｜${formatMoney(r.total || 0)}</div>
                         </div>
-                        <div class="record-actions">
-                            <button class="btn-small btn-gray" onclick="loadQuoteRecord('${escapeHTML(r.id)}')">載入</button>
-                            <button class="btn-small btn-ghost" onclick="archiveQuoteRecord('${escapeHTML(r.id)}')">封存</button>
+                        <div class="record-actions" data-quote-id="${escapeHTML(r.id).replace(/\r/g, '&#13;')}">
+                            <button class="btn-small btn-gray" onclick="loadQuoteRecord(this.parentElement.dataset.quoteId)">載入</button>
+                            <button class="btn-small btn-ghost" onclick="archiveQuoteRecord(this.parentElement.dataset.quoteId)">封存</button>
                         </div>
                     </div>`).join('');
         }
